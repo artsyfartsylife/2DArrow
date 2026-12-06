@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0c1630">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="2D Arrow">
+  <title>2D Arrow</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/style.css?v=1">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <header id="hud">
+    <div class="left">
+      <button type="button" id="btn-settings" class="icon" aria-label="Settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" id="btn-quote" class="icon" aria-label="Quotes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div id="count" aria-label="Arrows left">0</div>
+    <div class="level-block">
+      <div id="level-label">Level 1</div>
+      <div id="diff-label" class="easy">Easy</div>
+      <div id="hearts" aria-label="Hearts"></div>
+    </div>
+  </header>
+  <div id="quote" aria-live="polite">
+    <button type="button" id="q-prev" class="qnav" aria-label="Previous quote">‹</button>
+    <p id="quote-text"></p>
+    <button type="button" id="q-next" class="qnav" aria-label="Next quote">›</button>
+    <span class="qclose">Tap to close</span>
+  </div>
+  <div id="tray" class="tray">
+    <div class="seg" role="group" aria-label="Difficulty">
+      <button type="button" data-diff="easy">Easy</button>
+      <button type="button" data-diff="medium">Medium</button>
+      <button type="button" data-diff="hard">Hard</button>
+    </div>
+    <div class="level-row">
+      <button type="button" id="btn-prev" class="step" aria-label="Previous level">‹</button>
+      <select id="level-pick" aria-label="Choose level"><option value="1">Level 1</option></select>
+      <button type="button" id="btn-next" class="step" aria-label="Next level">›</button>
+    </div>
+    <div class="tray-row">
+      <button type="button" id="btn-music" class="text" aria-pressed="true">Music: On</button>
+      <button type="button" id="btn-swish" class="text" aria-pressed="true">Swish: On</button>
+    </div>
+    <div class="tray-row">
+      <button type="button" id="btn-restart" class="text">Restart level</button>
+    </div>
+    <p class="credit">Music: Bach, Prelude in C. Piano: Salamander Grand Piano by Alexander Holm, CC BY 3.0</p>
+  </div>
+  <button type="button" id="btn-hint" class="hint" aria-label="Hint">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 3a6 6 0 0 0-3.2 11c.5.4.8 1 .8 1.6V17h5v-1.4c0-.6.3-1.2.8-1.6A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+  </button>
+  <button type="button" id="btn-fit" class="fit" aria-label="Zoom out to fit">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div id="free-note" role="status" aria-live="polite"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="turn" class="turn" aria-live="polite"><div class="turn-icon"></div><p>Turn your phone upright to play</p></div>
+  <noscript><p class="noscript">2D Arrow needs JavaScript.</p></noscript>
+  <script type="module" src="./js/main.js?v=1"></script>
+</body>
+</html>
