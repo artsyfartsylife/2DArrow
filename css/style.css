@@ -231,10 +231,10 @@ html, body {
   display: flex; align-items: center; justify-content: center;
   padding: 24px;
   background: rgba(6, 12, 28, 0.45);
-  opacity: 0; pointer-events: none;
-  transition: opacity 0.18s ease;
+  opacity: 0; pointer-events: none; visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
 }
-.out.show { opacity: 1; pointer-events: auto; }
+.out.show { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity 0.18s ease; }
 .out-card {
   width: min(320px, 100%);
   background: var(--panel);

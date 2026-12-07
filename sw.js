@@ -1,5 +1,5 @@
 // 2D Arrow service worker. Bump VERSION on every deploy.
-const VERSION = '2darrow-v3';
+const VERSION = '2darrow-v4';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/main.js', 'js/game.js', 'js/board.js', 'js/generator.js', 'js/pictures.js', 'js/render.js',
