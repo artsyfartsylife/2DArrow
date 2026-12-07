@@ -61,17 +61,47 @@ test('tapping a blocked arrow bumps it, flashes the blocker, costs a heart on me
   assert.equal(game.views[bl.id].flash, 0);
 });
 
-test('running out of hearts: next tap restarts the level', () => {
-  const { game, env } = boot();
-  game.setDiff('hard');
-  env.advance(game, 20);
-  for (let i = 0; i < 3; i++) { tap(env, game, headPoint(game, blockedArrow(game))); env.advance(game, 400); }
-  assert.equal(game.out, true);
-  assert.ok(env.els['toast'].classList.contains('show'));
-  tap(env, game, { x: 195, y: 400 });
-  assert.equal(game.out, false);
-  assert.equal(game.lives, 3);
-  assert.equal(game.board.left, game.board.arrows.length);
+test('running out of hearts offers Continue or Restart', () => {
+  const run = (choice) => {
+    const { game, env } = boot();
+    game.setDiff('hard');
+    env.advance(game, 20);
+    const first = freeArrow(game);
+    tap(env, game, headPoint(game, first));
+    env.advance(game, 300);
+    for (let i = 0; i < 3; i++) { tap(env, game, headPoint(game, blockedArrow(game))); env.advance(game, 400); }
+    assert.equal(game.out, true);
+    assert.ok(env.els['out'].classList.contains('show'), 'choice card shows');
+    const left = game.board.left;
+    tap(env, game, headPoint(game, freeArrow(game)));
+    assert.equal(game.board.left, left, 'board waits while the card is up');
+    return { game, env, first, left };
+  };
+  {
+    const { game, env, first, left } = run('continue');
+    env.els['btn-continue'].click();
+    assert.equal(game.out, false);
+    assert.equal(game.lives, 3, 'hearts refilled');
+    assert.ok(first.gone && game.board.left === left, 'progress kept');
+    assert.ok(!env.els['out'].classList.contains('show'));
+    tap(env, game, headPoint(game, freeArrow(game)));
+    assert.equal(game.board.left, left - 1, 'play goes on');
+  }
+  {
+    const { game, env } = run('restart');
+    env.els['btn-out-restart'].click();
+    assert.equal(game.out, false);
+    assert.equal(game.lives, 3);
+    assert.equal(game.board.left, game.board.arrows.length, 'level starts over');
+    assert.ok(!env.els['out'].classList.contains('show'));
+  }
+  {
+    // Closing the game while the card is up brings the card back on reopen.
+    const { env } = run('reload');
+    const again = boot({ store: env.store });
+    assert.equal(again.game.out, true);
+    assert.ok(again.env.els['out'].classList.contains('show'));
+  }
 });
 
 test('easy never runs out of hearts', () => {

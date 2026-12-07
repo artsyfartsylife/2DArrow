@@ -225,6 +225,38 @@ html, body {
   font-weight: 700;
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
+/* Out of hearts: a small card over the board with Continue or Restart. */
+.out {
+  position: fixed; inset: 0; z-index: 6;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  background: rgba(6, 12, 28, 0.45);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.out.show { opacity: 1; pointer-events: auto; }
+.out-card {
+  width: min(320px, 100%);
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  padding: 20px 18px 18px;
+  text-align: center;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+  transform: translateY(8px) scale(0.98);
+  transition: transform 0.18s ease;
+}
+.out.show .out-card { transform: none; }
+.out-title { margin: 0; font-size: 20px; font-weight: 800; }
+.out-sub { margin: 6px 0 16px; color: var(--muted); font-size: 14px; line-height: 1.35; }
+.out-row { display: flex; gap: 10px; }
+.out-btn {
+  flex: 1; height: 46px; border: 0; border-radius: 14px;
+  background: var(--chip); color: var(--ink);
+  font: inherit; font-size: 16px; font-weight: 750;
+}
+.out-btn.primary { background: #ff4f6d; color: #fff; }
+
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 #free-note {

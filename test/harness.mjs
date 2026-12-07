@@ -37,7 +37,7 @@ export function makeEnv(opts = {}) {
   const W = opts.width || 390, H = opts.height || 780;
   const els = {};
   const ids = ['count', 'level-label', 'diff-label', 'hearts', 'tray', 'btn-settings', 'level-pick', 'btn-prev', 'btn-next',
-    'btn-music', 'btn-swish', 'btn-restart', 'btn-hint', 'btn-fit', 'toast', 'free-note', 'quote', 'quote-text', 'btn-quote', 'q-prev', 'q-next', 'hud'];
+    'btn-music', 'btn-swish', 'btn-restart', 'btn-hint', 'btn-fit', 'toast', 'free-note', 'quote', 'quote-text', 'btn-quote', 'q-prev', 'q-next', 'hud', 'out', 'btn-continue', 'btn-out-restart'];
   for (const id of ids) els[id] = new El(id);
   els.hud.rect = { left: 0, top: 0, right: W, bottom: 70, width: W, height: 70 };
   els['btn-hint'].rect = { left: W / 2 - 28, top: H - 74, right: W / 2 + 28, bottom: H - 18, width: 56, height: 56 };

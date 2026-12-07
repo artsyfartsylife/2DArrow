@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <link rel="stylesheet" href="./css/style.css?v=2">
+  <link rel="stylesheet" href="./css/style.css?v=3">
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -66,8 +66,18 @@
   </button>
   <div id="free-note" role="status" aria-live="polite"></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <div id="out" class="out" role="dialog" aria-label="Out of hearts">
+    <div class="out-card">
+      <p class="out-title">Out of hearts</p>
+      <p class="out-sub">Keep your progress, or start this picture over?</p>
+      <div class="out-row">
+        <button type="button" id="btn-continue" class="out-btn primary">Continue</button>
+        <button type="button" id="btn-out-restart" class="out-btn">Restart</button>
+      </div>
+    </div>
+  </div>
   <div id="turn" class="turn" aria-live="polite"><div class="turn-icon"></div><p>Turn your phone upright to play</p></div>
   <noscript><p class="noscript">2D Arrow needs JavaScript.</p></noscript>
-  <script type="module" src="./js/main.js?v=2"></script>
+  <script type="module" src="./js/main.js?v=3"></script>
 </body>
 </html>

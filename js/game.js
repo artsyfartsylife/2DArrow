@@ -155,7 +155,7 @@ export class Game {
       tray: $('tray'), settings: $('btn-settings'), pick: $('level-pick'), prev: $('btn-prev'), next: $('btn-next'),
       music: $('btn-music'), swish: $('btn-swish'), restart: $('btn-restart'), hint: $('btn-hint'), fit: $('btn-fit'),
       toast: $('toast'), free: $('free-note'), quote: $('quote'), quoteText: $('quote-text'), quoteBtn: $('btn-quote'),
-      qPrev: $('q-prev'), qNext: $('q-next'), segs: [...this.doc.querySelectorAll('.seg button')],
+      qPrev: $('q-prev'), qNext: $('q-next'), out: $('out'), cont: $('btn-continue'), outRestart: $('btn-out-restart'), segs: [...this.doc.querySelectorAll('.seg button')],
     };
   }
 
@@ -192,13 +192,15 @@ export class Game {
     this.lives = L.lives;
     if (restore) {
       for (const id of restore.gone || []) if (this.board.arrows[id]) this.board.remove(this.board.arrows[id]);
-      if (L.lives != null && restore.lives >= 1) this.lives = Math.min(L.lives, restore.lives);
+      if (L.lives != null && restore.lives >= 0) this.lives = Math.min(L.lives, restore.lives);
       if (this.board.left === 0) return this.loadLevel(diff, n + 1);
     }
     this.syncViews();
+    this.hideOut();
     this.hideFree();
     this.refit(true);
     this.renderHud();
+    if (this.lives === 0) this.showOut();
     this.save();
     this.fadeIn();
     this.showQuote(false);
@@ -617,10 +619,7 @@ export class Game {
 
   tapAt(px, py) {
     if (this.winAt) return;
-    if (this.out) {
-      this.restart();
-      return;
-    }
+    if (this.out) return;
     const a = this.arrowAt(px, py);
     if (a) this.tapArrow(a.id);
   }
@@ -652,10 +651,7 @@ export class Game {
       if (this.lives != null) {
         this.lives = Math.max(0, this.lives - 1);
         this.renderHearts(true);
-        if (this.lives === 0) {
-          this.out = true;
-          this.toast('Out of hearts. Tap to try again', 0);
-        }
+        if (this.lives === 0) this.showOut();
         this.save();
       }
     }
@@ -938,6 +934,30 @@ export class Game {
     if (ms > 0) this.toastTimer = this.win.setTimeout(() => el.classList.remove('show'), ms);
   }
 
+  // Out of hearts: ask whether to carry on or start over (the board waits).
+  showOut() {
+    this.out = true;
+    this.hideFree();
+    const h = this.hud;
+    if (h && h.out) h.out.classList.add('show');
+  }
+
+  hideOut() {
+    const h = this.hud;
+    if (h && h.out) h.out.classList.remove('show');
+  }
+
+  // Keep every arrow cleared so far and refill the hearts.
+  continueLevel() {
+    if (!this.out) return;
+    this.out = false;
+    this.lives = this.level.lives;
+    this.hideOut();
+    this.renderHearts(false);
+    this.idle = 0;
+    this.save();
+  }
+
   showFree() {
     this.freeShown = true;
     const n = this.board.free().length;
@@ -1019,6 +1039,14 @@ export class Game {
       this.restart();
     });
     on(h.hint, () => this.hint());
+    on(h.cont, (e) => {
+      e.stopPropagation();
+      this.continueLevel();
+    });
+    on(h.outRestart, (e) => {
+      e.stopPropagation();
+      this.restart();
+    });
     on(h.fit, () => this.fitView());
     on(h.quoteBtn, (e) => {
       e.stopPropagation();
