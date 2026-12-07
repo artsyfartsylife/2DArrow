@@ -28,7 +28,7 @@ Object.defineProperty(El.prototype, 'innerHTML', {
 export class FakeCtx {
   constructor() { this.calls = 0; this.strokes = 0; }
 }
-for (const m of ['setTransform', 'clearRect', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'save', 'restore', 'setLineDash']) {
+for (const m of ['setTransform', 'clearRect', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'save', 'restore', 'setLineDash', 'rect']) {
   FakeCtx.prototype[m] = function () { this.calls++; };
 }
 FakeCtx.prototype.stroke = function () { this.calls++; this.strokes++; };

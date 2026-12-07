@@ -70,10 +70,12 @@ export class Painter {
     const y0 = Math.max(0, Math.floor(-cam.oy / k)), y1 = Math.min(H, Math.ceil((cam.h - cam.oy) / k));
     const r = Math.max(1, k * 0.07);
     ctx.fillStyle = INK.dot;
+    ctx.beginPath();
     for (let y = y0; y < y1; y++) {
       const sy = cam.oy + (y + 0.5) * k - r / 2;
-      for (let x = x0; x < x1; x++) ctx.fillRect(cam.ox + (x + 0.5) * k - r / 2, sy, r, r);
+      for (let x = x0; x < x1; x++) ctx.rect(cam.ox + (x + 0.5) * k - r / 2, sy, r, r);
     }
+    ctx.fill();
 
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'round';
@@ -82,8 +84,41 @@ export class Painter {
     // Guide lines under the arrows.
     for (const g of scene.guides) this.guide(g, cam, lw);
 
+    // Still arrows are drawn in one batch per colour (two draw calls each),
+    // which keeps pinch and pan smooth on big boards. Arrows that are moving,
+    // flashing, tinted or hinted are drawn on their own on top.
+    const batches = new Map();
+    const special = [];
+    const m = k * 0.6;
     for (const a of scene.arrows) {
       if (a.gone && !a.fly) continue;
+      if (a.fly || a.bump || a.flash > 0 || a.guideTint || a.pulse > 0) {
+        special.push(a);
+        continue;
+      }
+      const tr = a.track;
+      if (!tr.box) tr.box = box(tr.pts);
+      const b = tr.box;
+      if (cam.ox + b[2] * k < -m || cam.ox + b[0] * k > cam.w + m || cam.oy + b[3] * k < -m || cam.oy + b[1] * k > cam.h + m) continue;
+      let list = batches.get(a.color);
+      if (!list) batches.set(a.color, (list = []));
+      list.push(tr);
+    }
+    const hw = Math.max(lw * 1.6, k * 0.3);
+    ctx.lineWidth = lw;
+    for (const [col, list] of batches) {
+      const color = scene.colors[col - 1] || '#fff';
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const tr of list) this.body(tr.still || (tr.still = snakePoints(tr, 0)), tr.dir, cam);
+      ctx.stroke();
+      ctx.beginPath();
+      for (const tr of list) this.head(tr.still, tr.dir, cam, hw);
+      ctx.fill();
+    }
+
+    for (const a of special) {
       let color = scene.colors[a.color - 1] || '#fff';
       let glow = 0;
       if (a.flash > 0) color = mix(color, INK.red, Math.min(1, a.flash / 0.25));
@@ -97,17 +132,35 @@ export class Painter {
     }
   }
 
+  // Line from the tail to just behind the head (added to the current path).
+  body(pts, d, cam) {
+    const ctx = this.ctx;
+    const k = cam.scale;
+    const n = pts.length;
+    const end = pts[n - 1];
+    ctx.moveTo(cam.ox + pts[0][0] * k, cam.oy + pts[0][1] * k);
+    for (let i = 1; i < n - 1; i++) ctx.lineTo(cam.ox + pts[i][0] * k, cam.oy + pts[i][1] * k);
+    ctx.lineTo(cam.ox + (end[0] - DX[d] * 0.1) * k, cam.oy + (end[1] - DY[d] * 0.1) * k);
+  }
+
+  // Head: a small triangle whose base sits a little behind the cell centre.
+  head(pts, d, cam, hw) {
+    const ctx = this.ctx;
+    const k = cam.scale;
+    const end = pts[pts.length - 1];
+    const dx = DX[d], dy = DY[d];
+    const tipX = cam.ox + (end[0] + dx * 0.4) * k, tipY = cam.oy + (end[1] + dy * 0.4) * k;
+    const bx = cam.ox + (end[0] - dx * 0.1) * k, by = cam.oy + (end[1] - dy * 0.1) * k;
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(bx - dy * hw, by + dx * hw);
+    ctx.lineTo(bx + dy * hw, by - dx * hw);
+    ctx.closePath();
+  }
+
   arrow(tr, s, cam, color, lw, glow) {
     const ctx = this.ctx;
     const k = cam.scale;
     const pts = snakePoints(tr, s);
-    const n = pts.length;
-    const end = pts[n - 1];
-    const d = tr.dir;
-    const dx = DX[d], dy = DY[d];
-    // Head: a small triangle whose base sits a little behind the cell centre.
-    const tipX = cam.ox + (end[0] + dx * 0.4) * k, tipY = cam.oy + (end[1] + dy * 0.4) * k;
-    const bx = cam.ox + (end[0] - dx * 0.1) * k, by = cam.oy + (end[1] - dy * 0.1) * k;
     const hw = Math.max(lw * 1.6, k * 0.3);
     if (glow > 0) {
       ctx.shadowColor = 'rgba(255,255,255,' + (0.85 * glow).toFixed(3) + ')';
@@ -117,15 +170,10 @@ export class Painter {
     ctx.fillStyle = color;
     ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.moveTo(cam.ox + pts[0][0] * k, cam.oy + pts[0][1] * k);
-    for (let i = 1; i < n - 1; i++) ctx.lineTo(cam.ox + pts[i][0] * k, cam.oy + pts[i][1] * k);
-    ctx.lineTo(bx, by);
+    this.body(pts, tr.dir, cam);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(bx - dy * hw, by + dx * hw);
-    ctx.lineTo(bx + dy * hw, by - dx * hw);
-    ctx.closePath();
+    this.head(pts, tr.dir, cam, hw);
     ctx.fill();
     if (glow > 0) {
       ctx.shadowBlur = 0;
@@ -149,6 +197,14 @@ export class Painter {
     ctx.stroke();
     ctx.restore();
   }
+}
+
+function box(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
+  }
+  return [x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5];
 }
 
 const cache = new Map();

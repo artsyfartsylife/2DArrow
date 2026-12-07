@@ -22,7 +22,7 @@ test('starts on easy level 1, fits the board on screen', () => {
   const c = game.cam;
   assert.ok(c.ox >= 0 && c.ox + game.board.W * c.scale <= 390 + 0.5);
   assert.ok(c.oy >= 70 && c.oy + game.board.H * c.scale <= 780);
-  assert.ok(env.canvas.ctx.strokes > 20, 'arrows drawn');
+  assert.ok(env.canvas.ctx.strokes >= game.level.colors.length, 'arrows drawn');
   assert.equal(env.els['count'].textContent, String(game.board.arrows.length));
   assert.equal(env.els['level-label'].textContent, 'Level 1');
   assert.ok(env.els['quote'].classList.contains('show'));
@@ -252,6 +252,106 @@ test('every difficulty plays its first 15 levels through the real game', () => {
       env.advance(game, 1000);
     }
   }
+});
+
+function drag(env, game, from, to, steps = 12, ms = 160) {
+  game.down({ pointerId: 1, clientX: from.x, clientY: from.y });
+  for (let k = 1; k <= steps; k++) {
+    env.advance(null, ms / steps);
+    game.move({ pointerId: 1, clientX: from.x + ((to.x - from.x) * k) / steps, clientY: from.y + ((to.y - from.y) * k) / steps });
+  }
+  game.up({ pointerId: 1, clientX: to.x, clientY: to.y });
+}
+
+test('zoomed in, a drag scrolls up, down, left and right on every board shape', () => {
+  for (const [d, lv] of [['easy', 1], ['easy', 9], ['hard', 5], ['medium', 3]]) {
+    for (const z of [1.4, 2, 3.5]) {
+      const { game, env } = boot({ width: 390, height: 844 });
+      game.setDiff(d); game.goToLevel(lv); env.advance(game, 50);
+      game.zoomAt(195, 450, game.fit.scale * z);
+      const c = game.cam;
+      const left = game.board.left;
+      for (const [dx, dy] of [[0, -150], [0, 150], [-150, 0], [150, 0]]) {
+        const x0 = c.ox, y0 = c.oy;
+        drag(env, game, { x: 195, y: 450 }, { x: 195 + dx, y: 450 + dy }, 12, 400);
+        env.advance(game, 800);
+        const moved = dx ? c.ox - x0 : c.oy - y0;
+        assert.ok(Math.sign(moved) === Math.sign(dx || dy) && Math.abs(moved) > 20, `${d} ${lv} zoom ${z} drag ${dx},${dy} moved ${moved.toFixed(1)}`);
+      }
+      assert.equal(game.board.left, left, 'drags never tap');
+      // The picture can't be lost: some of the board stays in the play area.
+      for (let i = 0; i < 6; i++) { drag(env, game, { x: 195, y: 450 }, { x: 195, y: 850 }, 6, 60); env.advance(game, 1500); }
+      const a = game.area;
+      assert.ok(c.oy < a.y + a.h * 0.7, 'board still on screen after flinging down');
+      for (let i = 0; i < 6; i++) { drag(env, game, { x: 380, y: 450 }, { x: 0, y: 450 }, 6, 60); env.advance(game, 1500); }
+      assert.ok(c.ox + game.board.W * c.scale > a.x + a.w * 0.3, 'board still on screen after flinging left');
+    }
+  }
+});
+
+test('at the fitted size the board stays put', () => {
+  const { game, env } = boot();
+  const c = game.cam, x0 = c.ox, y0 = c.oy;
+  drag(env, game, { x: 195, y: 450 }, { x: 260, y: 600 });
+  env.advance(game, 800);
+  assert.ok(Math.abs(c.ox - x0) < 0.5 && Math.abs(c.oy - y0) < 0.5);
+});
+
+test('pinch past the limits stretches, then springs back', () => {
+  const { game, env } = boot();
+  const fit = game.fit.scale;
+  game.down({ pointerId: 1, clientX: 175, clientY: 420 });
+  game.down({ pointerId: 2, clientX: 215, clientY: 420 });
+  for (let k = 1; k <= 20; k++) {
+    game.move({ pointerId: 1, clientX: 175 - 2 * k, clientY: 420 });
+    game.move({ pointerId: 2, clientX: 215 + 2 * k, clientY: 420 });
+  }
+  game.up({ pointerId: 1, clientX: 135, clientY: 420 });
+  game.up({ pointerId: 2, clientX: 255, clientY: 420 });
+  // Now pinch in far below the fitted size.
+  game.down({ pointerId: 1, clientX: 95, clientY: 420 });
+  game.down({ pointerId: 2, clientX: 295, clientY: 420 });
+  for (let k = 1; k <= 20; k++) {
+    game.move({ pointerId: 1, clientX: 95 + 4.5 * k, clientY: 420 });
+    game.move({ pointerId: 2, clientX: 295 - 4.5 * k, clientY: 420 });
+  }
+  assert.ok(game.cam.scale < fit && game.cam.scale > fit * 0.6, 'stretches a bit below fit');
+  game.up({ pointerId: 1, clientX: 185, clientY: 420 });
+  game.up({ pointerId: 2, clientX: 205, clientY: 420 });
+  env.advance(game, 600);
+  assert.ok(Math.abs(game.cam.scale - fit) < 0.01, 'back to fit');
+  assert.ok(Math.abs(game.cam.ox - game.fit.ox) < 0.5 && Math.abs(game.cam.oy - game.fit.oy) < 0.5);
+});
+
+test('zoom changes smoothly with the fingers (no jumps)', () => {
+  const { game, env } = boot({ width: 390, height: 844 });
+  game.setDiff('hard'); game.goToLevel(5); env.advance(game, 50);
+  const c = game.cam;
+  game.down({ pointerId: 1, clientX: 185, clientY: 300 });
+  game.down({ pointerId: 2, clientX: 205, clientY: 300 });
+  let prev = { s: c.scale, x: c.ox, y: c.oy }, worst = 0;
+  for (let k = 1; k <= 120; k++) {
+    game.move({ pointerId: 1, clientX: 185 - k, clientY: 300 });
+    game.move({ pointerId: 2, clientX: 205 + k, clientY: 300 + k * 0.5 });
+    worst = Math.max(worst, Math.abs(c.oy - prev.y), Math.abs(c.ox - prev.x));
+    prev = { s: c.scale, x: c.ox, y: c.oy };
+  }
+  assert.ok(c.scale > game.fit.scale * 3, 'zoomed well in');
+  assert.ok(worst < 40, 'no sudden jumps, worst step ' + worst.toFixed(1));
+});
+
+test('resting a finger then dragging pans without leaving a guide line', () => {
+  const { game, env } = boot();
+  game.zoomAt(195, 450, game.fit.scale * 2.5);
+  const a = game.board.arrows.find((x) => !x.gone);
+  const p = headPoint(game, a);
+  game.down({ pointerId: 1, clientX: p.x, clientY: p.y });
+  env.advance(game, 450);
+  assert.ok(game.guides.has(a.id));
+  for (let k = 1; k <= 10; k++) game.move({ pointerId: 1, clientX: p.x, clientY: p.y + 8 * k });
+  game.up({ pointerId: 1, clientX: p.x, clientY: p.y + 80 });
+  assert.ok(!game.guides.has(a.id));
+  assert.ok(!a.gone);
 });
 
 console.log(n + ' game tests passed');

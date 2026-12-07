@@ -22,6 +22,30 @@ const HEART =
   '<svg viewBox="0 0 24 24" class="heart" aria-hidden="true"><path d="M12 20s-7-4.4-7-9a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 4.6-7 9-7 9z"/></svg>';
 
 const ease = (t) => 1 - (1 - t) * (1 - t);
+const easeOut3 = (t) => 1 - (1 - t) ** 3;
+
+// Past an edge the board follows the finger at a fraction of the distance and
+// springs back on release, like a phone's own scrolling.
+const RUB = 0.42, RUB_SAT = 420;
+function rubber(x, lo, hi) {
+  if (x < lo) {
+    const d = lo - x;
+    return lo - (d * RUB) / (1 + d / RUB_SAT);
+  }
+  if (x > hi) {
+    const d = x - hi;
+    return hi + (d * RUB) / (1 + d / RUB_SAT);
+  }
+  return x;
+}
+// The finger position that rubber() turns into y (so a gesture can pick up
+// from where the board is shown without a jump).
+function unrubber(y, lo, hi) {
+  const inv = (e) => e / Math.max(0.02, RUB - e / RUB_SAT);
+  if (y < lo) return lo - inv(lo - y);
+  if (y > hi) return hi + inv(y - hi);
+  return y;
+}
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
 
 export class Game {
@@ -48,6 +72,8 @@ export class Game {
     this.pointers = new Map();
     this.gesture = null;
     this.holdTimer = 0;
+    this.fling = null;
+    this.lastMid = null;
 
     this.level = null;
     this.board = null;
@@ -240,7 +266,7 @@ export class Game {
     const c = this.canvas;
     const w = c.clientWidth || this.win.innerWidth;
     const h = c.clientHeight || this.win.innerHeight;
-    const dpr = Math.min(3, this.win.devicePixelRatio || 1);
+    const dpr = Math.min(2, this.win.devicePixelRatio || 1);
     const key = w + 'x' + h + '@' + dpr;
     if (key === this.sized) return;
     this.sized = key;
@@ -292,17 +318,68 @@ export class Game {
     return this.cam.scale / this.fit.scale;
   }
 
+  // Where the board's corner may sit at a given zoom. At the fitted size the
+  // board stays centred; zoomed in, it can be dragged in every direction until
+  // its far edge comes about a third of the way into the play area, so a
+  // corner arrow can be brought under the thumb but the picture is never lost.
+  panRange(scale) {
+    const a = this.area, L = this.level;
+    const z = scale / this.fit.scale;
+    const k = Math.max(0, Math.min(1, (z - 1) / 0.3));
+    const span = (pos, len, size) => {
+      const slack = 0.3 * len * k;
+      if (size <= len) {
+        const c = pos + (len - size) / 2;
+        const f = k * ((len - size) / 2 + slack);
+        return [c - f, c + f];
+      }
+      return [pos + len - size - slack, pos + slack];
+    };
+    const [x0, x1] = span(a.x, a.w, L.W * scale);
+    const [y0, y1] = span(a.y, a.h, L.H * scale);
+    return { x0, x1, y0, y1 };
+  }
+
   clampCam() {
-    const c = this.cam, a = this.area, L = this.level;
-    if (!L) return;
+    const c = this.cam;
+    if (!this.level) return;
     c.scale = Math.max(this.fit.scale, Math.min(this.fit.scale * MAX_ZOOM, c.scale));
-    const bw = L.W * c.scale, bh = L.H * c.scale;
-    const pad = 30;
-    if (bw <= a.w) c.ox = a.x + (a.w - bw) / 2;
-    else c.ox = Math.min(a.x + pad, Math.max(a.x + a.w - bw - pad, c.ox));
-    const top = 12, bottom = c.h - 12;
-    if (bh <= a.h) c.oy = a.y + (a.h - bh) / 2;
-    else c.oy = Math.min(top + pad + 40, Math.max(bottom - bh - pad - 40, c.oy));
+    const r = this.panRange(c.scale);
+    c.ox = Math.max(r.x0, Math.min(r.x1, c.ox));
+    c.oy = Math.max(r.y0, Math.min(r.y1, c.oy));
+  }
+
+  // During a gesture: stretch past the limits instead of stopping dead.
+  softPlace(scale, ox, oy) {
+    const c = this.cam;
+    const lo = Math.log(this.fit.scale), hi = Math.log(this.fit.scale * MAX_ZOOM);
+    const ls = Math.log(scale);
+    const d = ls < lo ? ls - lo : ls > hi ? ls - hi : 0;
+    c.scale = Math.exp(ls - d + (d * 0.35) / (1 + Math.abs(d) * 2));
+    const r = this.panRange(Math.max(this.fit.scale, Math.min(this.fit.scale * MAX_ZOOM, c.scale)));
+    c.ox = rubber(ox, r.x0, r.x1);
+    c.oy = rubber(oy, r.y0, r.y1);
+    this.dirty = true;
+    this.renderFit();
+  }
+
+  // After a gesture: glide back inside the limits.
+  settle() {
+    const c = this.cam;
+    const lo = this.fit.scale, hi = this.fit.scale * MAX_ZOOM;
+    let s = Math.max(lo, Math.min(hi, c.scale));
+    let ox = c.ox, oy = c.oy;
+    if (s !== c.scale) {
+      const m = this.lastMid || { x: c.w / 2, y: c.h / 2 };
+      ox = m.x - ((m.x - c.ox) / c.scale) * s;
+      oy = m.y - ((m.y - c.oy) / c.scale) * s;
+    }
+    const r = this.panRange(s);
+    ox = Math.max(r.x0, Math.min(r.x1, ox));
+    oy = Math.max(r.y0, Math.min(r.y1, oy));
+    if (Math.abs(s - c.scale) > 1e-3 || Math.abs(ox - c.ox) > 0.3 || Math.abs(oy - c.oy) > 0.3) {
+      this.animateCam({ scale: s, ox, oy }, 0.32, easeOut3);
+    }
   }
 
   zoomAt(px, py, scale) {
@@ -316,8 +393,9 @@ export class Game {
     this.renderFit();
   }
 
-  animateCam(to, dur = 0.28) {
-    this.camAnim = { from: { scale: this.cam.scale, ox: this.cam.ox, oy: this.cam.oy }, to, t: 0, dur };
+  animateCam(to, dur = 0.28, curve = easeInOut) {
+    this.fling = null;
+    this.camAnim = { from: { scale: this.cam.scale, ox: this.cam.ox, oy: this.cam.oy }, to, t: 0, dur, curve };
   }
 
   fitView() {
@@ -326,7 +404,11 @@ export class Game {
 
   renderFit() {
     const b = this.hud && this.hud.fit;
-    if (b && b.classList) b.classList.toggle('show', this.zoom > 1.03);
+    const on = this.zoom > 1.03;
+    if (b && b.classList && on !== this.fitShown) {
+      this.fitShown = on;
+      b.classList.toggle('show', on);
+    }
   }
 
   // ---------------------------------------------------------------- input
@@ -342,13 +424,19 @@ export class Game {
       'wheel',
       (e) => {
         e.preventDefault();
+        this.camAnim = null;
+        this.fling = null;
         const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002));
         this.zoomAt(e.offsetX, e.offsetY, this.cam.scale * k);
       },
       { passive: false }
     );
     // Stop iOS page zoom from pinches that start on the HUD.
-    for (const ev of ['gesturestart', 'gesturechange']) this.doc.addEventListener(ev, (e) => e.preventDefault && e.preventDefault());
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) {
+      this.doc.addEventListener(ev, (e) => e.preventDefault && e.preventDefault(), { passive: false });
+    }
+    // Nothing on this page scrolls, so no touch may pan or zoom the page itself.
+    this.doc.addEventListener('touchmove', (e) => e.preventDefault && e.preventDefault(), { passive: false });
     // Any touch anywhere lets sound start (iOS rule).
     const unlock = () => this.sound.unlock();
     this.win.addEventListener('pointerdown', unlock, true);
@@ -378,17 +466,38 @@ export class Game {
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
     this.camAnim = null;
+    this.fling = null;
     this.win.clearTimeout(this.holdTimer);
     if (this.pointers.size === 1) {
-      this.gesture = { type: 'press', id: e.pointerId, x0: p.x, y0: p.y, last: p, held: false };
+      this.gesture = { type: 'press', id: e.pointerId, x0: p.x, y0: p.y, last: p, held: false, toggled: -1 };
       this.holdTimer = this.win.setTimeout(() => this.hold(), HOLD_MS);
     } else if (this.pointers.size === 2) {
-      const [a, b] = [...this.pointers.values()];
-      this.gesture = {
-        type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: this.cam.scale,
-        mid0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ox0: this.cam.ox, oy0: this.cam.oy,
-      };
+      this.startPinch();
     } else this.gesture = { type: 'none' };
+  }
+
+  startPinch() {
+    const [a, b] = [...this.pointers.values()];
+    const c = this.cam;
+    const r = this.panRange(Math.max(this.fit.scale, Math.min(this.fit.scale * MAX_ZOOM, c.scale)));
+    // Pick up from where the board is drawn, even mid-stretch.
+    const ox = unrubber(c.ox, r.x0, r.x1), oy = unrubber(c.oy, r.y0, r.y1);
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    this.lastMid = mid;
+    this.gesture = {
+      type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: c.scale,
+      gx: (mid.x - ox) / c.scale, gy: (mid.y - oy) / c.scale,
+    };
+  }
+
+  startPan(id, p) {
+    const c = this.cam;
+    const r = this.panRange(c.scale);
+    this.gesture = {
+      type: 'pan', id, x0: p.x, y0: p.y,
+      ox0: unrubber(c.ox, r.x0, r.x1), oy0: unrubber(c.oy, r.y0, r.y1),
+      trail: [{ t: this.now(), x: p.x, y: p.y }],
+    };
   }
 
   move(e) {
@@ -400,27 +509,32 @@ export class Game {
     if (g.type === 'press' && e.pointerId === g.id) {
       if (Math.hypot(p.x - g.x0, p.y - g.y0) > MOVE_TOL) {
         this.win.clearTimeout(this.holdTimer);
-        this.gesture = { type: 'pan', id: g.id, last: p };
+        // A finger that rested a moment before dragging: drop the guide it
+        // showed, since the drag was the point.
+        if (g.toggled >= 0) {
+          if (this.guides.has(g.toggled)) this.guides.delete(g.toggled);
+          else this.guides.add(g.toggled);
+        }
+        this.startPan(g.id, { x: g.x0, y: g.y0 });
+        this.panTo(this.gesture, p);
       }
     } else if (g.type === 'pan' && e.pointerId === g.id) {
-      this.cam.ox += p.x - g.last.x;
-      this.cam.oy += p.y - g.last.y;
-      g.last = p;
-      this.clampCam();
-      this.dirty = true;
+      this.panTo(g, p);
     } else if (g.type === 'pinch' && this.pointers.size >= 2) {
       const [a, b] = [...this.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const gx = (g.mid0.x - g.ox0) / g.s0, gy = (g.mid0.y - g.oy0) / g.s0;
-      const s = Math.max(this.fit.scale, Math.min(this.fit.scale * MAX_ZOOM, g.s0 * (d / g.d0)));
-      this.cam.scale = s;
-      this.cam.ox = mid.x - gx * s;
-      this.cam.oy = mid.y - gy * s;
-      this.clampCam();
-      this.dirty = true;
-      this.renderFit();
+      this.lastMid = mid;
+      const s = g.s0 * (d / g.d0);
+      this.softPlace(s, mid.x - g.gx * s, mid.y - g.gy * s);
     }
+  }
+
+  panTo(g, p) {
+    this.softPlace(this.cam.scale, g.ox0 + (p.x - g.x0), g.oy0 + (p.y - g.y0));
+    const t = this.now();
+    g.trail.push({ t, x: p.x, y: p.y });
+    while (g.trail.length > 2 && t - g.trail[0].t > 90) g.trail.shift();
   }
 
   up(e) {
@@ -432,19 +546,42 @@ export class Game {
       this.win.clearTimeout(this.holdTimer);
       this.tapAt(p.x, p.y);
     }
-    if (this.pointers.size === 0) this.gesture = null;
-    else if (g && g.type === 'pinch') {
+    if (this.pointers.size === 0) {
+      this.gesture = null;
+      if (g && g.type === 'pan') this.release(g, p);
+      else if (g && g.type !== 'press') this.settle();
+    } else if (g && g.type === 'pinch') {
       // One finger still down after a pinch: let it keep panning.
       const [id, q] = [...this.pointers.entries()][0];
-      this.gesture = { type: 'pan', id, last: q };
+      this.startPan(id, q);
     }
+  }
+
+  // Let go of a drag: keep gliding with the finger's speed, then settle.
+  release(g, p) {
+    const now = this.now();
+    const tr = g.trail;
+    const f = tr[0], l = tr[tr.length - 1];
+    const dt = (l.t - f.t) / 1000;
+    if (tr.length >= 2 && dt > 0.008 && now - l.t < 60) {
+      const vx = (l.x - f.x) / dt, vy = (l.y - f.y) / dt;
+      if (Math.hypot(vx, vy) > 220) {
+        this.fling = { vx: Math.max(-4000, Math.min(4000, vx)), vy: Math.max(-4000, Math.min(4000, vy)) };
+        return;
+      }
+    }
+    this.settle();
   }
 
   cancel(e) {
     if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     this.win.clearTimeout(this.holdTimer);
-    if (this.pointers.size === 0) this.gesture = null;
+    if (this.pointers.size === 0) {
+      const g = this.gesture;
+      this.gesture = null;
+      if (g && g.type !== 'press') this.settle();
+    }
   }
 
   // Which arrow is under a point: the arrow in that cell, or the nearest arrow
@@ -542,6 +679,7 @@ export class Game {
     if (!a || a.gone) return;
     if (this.guides.has(a.id)) this.guides.delete(a.id);
     else this.guides.add(a.id);
+    g.toggled = a.id;
     this.dirty = true;
   }
 
@@ -616,13 +754,31 @@ export class Game {
     if (this.camAnim) {
       const A = this.camAnim;
       A.t += dt;
-      const k = easeInOut(Math.min(1, A.t / A.dur));
+      const k = (A.curve || easeInOut)(Math.min(1, A.t / A.dur));
       c.scale = A.from.scale + (A.to.scale - A.from.scale) * k;
       c.ox = A.from.ox + (A.to.ox - A.from.ox) * k;
       c.oy = A.from.oy + (A.to.oy - A.from.oy) * k;
       if (k >= 1) this.camAnim = null;
       this.renderFit();
       this.dirty = true;
+    }
+    if (this.fling) {
+      const F = this.fling;
+      const r = this.panRange(c.scale);
+      const out = c.ox < r.x0 - 0.5 || c.ox > r.x1 + 0.5 || c.oy < r.y0 - 0.5 || c.oy > r.y1 + 0.5;
+      const decay = Math.exp(-(out ? 16 : 3.6) * dt);
+      F.vx *= decay;
+      F.vy *= decay;
+      c.ox += F.vx * dt;
+      c.oy += F.vy * dt;
+      // Past an edge it can only drift a little before springing back.
+      c.ox = Math.max(r.x0 - 90, Math.min(r.x1 + 90, c.ox));
+      c.oy = Math.max(r.y0 - 90, Math.min(r.y1 + 90, c.oy));
+      this.dirty = true;
+      if (Math.hypot(F.vx, F.vy) < 40) {
+        this.fling = null;
+        this.settle();
+      }
     }
     if (this.flying.length) {
       this.flying = this.flying.filter((v) => {
