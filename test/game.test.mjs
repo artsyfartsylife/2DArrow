@@ -54,11 +54,25 @@ test('tapping a blocked arrow bumps it, flashes the blocker, costs a heart on me
   assert.ok(!a.gone);
   assert.equal(game.lives, 4);
   assert.ok(game.views[a.id].bump, 'bump started');
+  assert.ok(game.views[a.id].flash > 0.25, 'tapped arrow turns red at once');
   env.advance(game, 150);
-  assert.ok(game.views[bl.id].flash > 0, 'blocker flashes red');
-  env.advance(game, 600);
+  assert.equal(game.views[bl.id].flash, 0, 'the arrow it hits does not turn red');
+  assert.ok(game.views[a.id].flash > 0.25, 'still red during the bounce');
+  assert.ok(!game.guides.has(a.id), 'no path line until it is back');
+  env.advance(game, 300);
   assert.equal(game.views[a.id].bump, null, 'back in place');
-  assert.equal(game.views[bl.id].flash, 0);
+  assert.ok(game.guides.has(a.id), 'path line shows once back, as a hold would');
+  env.advance(game, 30);
+  assert.ok(game.board.guide(a).blocked, 'line shows it is blocked');
+  env.advance(game, 600);
+  assert.equal(game.views[a.id].flash, 0, 'red fades');
+  assert.ok(game.guides.has(a.id), 'line stays');
+  // A hold on it clears the line, as usual.
+  const p = headPoint(game, a);
+  game.down({ pointerId: 1, clientX: p.x, clientY: p.y });
+  env.advance(game, 450);
+  game.up({ pointerId: 1, clientX: p.x, clientY: p.y });
+  assert.ok(!game.guides.has(a.id));
 });
 
 test('running out of hearts offers Continue or Restart', () => {

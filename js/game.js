@@ -648,6 +648,8 @@ export class Game {
       const D = Math.max(0.28, gap + 0.12);
       v.bump = { t: 0, D, out: 0.07 + Math.min(0.12, gap * 0.02), back: 0.16, hit: false, blocker: res.blocker.id };
       if (!this.bumping.includes(v)) this.bumping.push(v);
+      // The arrow you tapped turns red for the bounce and a moment after.
+      v.flash = v.bump.out + v.bump.back + 0.45;
       if (this.lives != null) {
         this.lives = Math.max(0, this.lives - 1);
         this.renderHearts(true);
@@ -798,15 +800,13 @@ export class Game {
         b.t += dt;
         if (b.t < b.out) b.s = b.D * ease(b.t / b.out);
         else {
-          if (!b.hit) {
-            b.hit = true;
-            const bl = this.views[b.blocker];
-            if (bl) bl.flash = 0.6;
-          }
+          b.hit = true;
           const k = Math.min(1, (b.t - b.out) / b.back);
           b.s = b.D * (1 - easeInOut(k));
           if (k >= 1) {
             v.bump = null;
+            // Back in place: show its path, as a long hold would.
+            if (!v.gone) this.guides.add(v.id);
             return false;
           }
         }
