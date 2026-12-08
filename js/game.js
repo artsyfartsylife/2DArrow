@@ -74,6 +74,7 @@ export class Game {
     this.holdTimer = 0;
     this.fling = null;
     this.lastMid = null;
+    this.nudge = { dx: 0, dy: 0 };
 
     this.level = null;
     this.board = null;
@@ -128,6 +129,7 @@ export class Game {
       if (typeof s.swish === 'boolean') this.swish = s.swish;
       if (s.q >= 0) this.quoteN = s.q;
       if (s.tips >= 0) this.tips = s.tips;
+      if (s.nudge && isFinite(s.nudge.dx) && isFinite(s.nudge.dy)) this.nudge = { dx: +s.nudge.dx, dy: +s.nudge.dy };
     } catch (e) {
       this.saved = null;
     }
@@ -141,7 +143,7 @@ export class Game {
         : null;
       this.win.localStorage.setItem(
         SAVE,
-        JSON.stringify({ diff: this.diff, lv: this.levels, music: this.music, swish: this.swish, q: this.quoteN, tips: this.tips, cur })
+        JSON.stringify({ diff: this.diff, lv: this.levels, music: this.music, swish: this.swish, q: this.quoteN, tips: this.tips, nudge: this.nudge, cur })
       );
     } catch (e) {
       /* storage full or blocked: play on */
@@ -310,7 +312,12 @@ export class Game {
     this.fit = { scale, ox: a.x + (a.w - W * scale) / 2, oy: a.y + (a.h - H * scale) / 2 };
     if (reset || this.cam.scale < scale) {
       this.camAnim = null;
+      this.fling = null;
       Object.assign(this.cam, this.fit);
+      // Keep the picture where the player last pushed it while zoomed out.
+      this.cam.ox += this.nudge.dx;
+      this.cam.oy += this.nudge.dy;
+      this.clampCam();
     } else this.clampCam();
     this.dirty = true;
     this.renderFit();
@@ -320,26 +327,16 @@ export class Game {
     return this.cam.scale / this.fit.scale;
   }
 
-  // Where the board's corner may sit at a given zoom. At the fitted size the
-  // board stays centred; zoomed in, it can be dragged in every direction until
-  // its far edge comes about a third of the way into the play area, so a
-  // corner arrow can be brought under the thumb but the picture is never lost.
+  // Where the board's corner may sit at a given zoom. At any zoom, fully
+  // zoomed out included, the picture can be dragged in every direction (to
+  // make room for a video over part of the screen, say) until only about a
+  // third of it, or 120 px, is left on screen, so it is never lost.
   panRange(scale) {
-    const a = this.area, L = this.level;
-    const z = scale / this.fit.scale;
-    const k = Math.max(0, Math.min(1, (z - 1) / 0.3));
-    const span = (pos, len, size) => {
-      const slack = 0.3 * len * k;
-      if (size <= len) {
-        const c = pos + (len - size) / 2;
-        const f = k * ((len - size) / 2 + slack);
-        return [c - f, c + f];
-      }
-      return [pos + len - size - slack, pos + slack];
-    };
-    const [x0, x1] = span(a.x, a.w, L.W * scale);
-    const [y0, y1] = span(a.y, a.h, L.H * scale);
-    return { x0, x1, y0, y1 };
+    const c = this.cam, L = this.level;
+    const bw = L.W * scale, bh = L.H * scale;
+    const keepW = Math.min(bw, Math.max(120, bw * 0.3));
+    const keepH = Math.min(bh, Math.max(120, bh * 0.3));
+    return { x0: keepW - bw, x1: c.w - keepW, y0: keepH - bh, y1: c.h - keepH };
   }
 
   clampCam() {
@@ -382,6 +379,10 @@ export class Game {
     if (Math.abs(s - c.scale) > 1e-3 || Math.abs(ox - c.ox) > 0.3 || Math.abs(oy - c.oy) > 0.3) {
       this.animateCam({ scale: s, ox, oy }, 0.32, easeOut3);
     }
+    if (s / this.fit.scale < 1.03) {
+      this.nudge = { dx: ox - this.fit.ox, dy: oy - this.fit.oy };
+      this.save();
+    }
   }
 
   zoomAt(px, py, scale) {
@@ -398,15 +399,21 @@ export class Game {
   animateCam(to, dur = 0.28, curve = easeInOut) {
     this.fling = null;
     this.camAnim = { from: { scale: this.cam.scale, ox: this.cam.ox, oy: this.cam.oy }, to, t: 0, dur, curve };
+    this.renderFit();
   }
 
+  // The corner button: back to the whole picture, centred.
   fitView() {
+    this.nudge = { dx: 0, dy: 0 };
+    this.save();
     this.animateCam({ ...this.fit });
   }
 
   renderFit() {
     const b = this.hud && this.hud.fit;
-    const on = this.zoom > 1.03;
+    const c = this.cam, f = this.fit;
+    const target = this.camAnim ? this.camAnim.to : c;
+    const on = target.scale / f.scale > 1.03 || Math.hypot(target.ox - f.ox, target.oy - f.oy) > 24;
     if (b && b.classList && on !== this.fitShown) {
       this.fitShown = on;
       b.classList.toggle('show', on);

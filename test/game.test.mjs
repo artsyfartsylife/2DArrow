@@ -325,20 +325,47 @@ test('zoomed in, a drag scrolls up, down, left and right on every board shape', 
       assert.equal(game.board.left, left, 'drags never tap');
       // The picture can't be lost: some of the board stays in the play area.
       for (let i = 0; i < 6; i++) { drag(env, game, { x: 195, y: 450 }, { x: 195, y: 850 }, 6, 60); env.advance(game, 1500); }
-      const a = game.area;
-      assert.ok(c.oy < a.y + a.h * 0.7, 'board still on screen after flinging down');
+      const keep = (len) => Math.min(len, Math.max(120, len * 0.3));
+      assert.ok(c.oy <= 844 - keep(game.board.H * c.scale) + 1, 'board still on screen after flinging down');
       for (let i = 0; i < 6; i++) { drag(env, game, { x: 380, y: 450 }, { x: 0, y: 450 }, 6, 60); env.advance(game, 1500); }
-      assert.ok(c.ox + game.board.W * c.scale > a.x + a.w * 0.3, 'board still on screen after flinging left');
+      assert.ok(c.ox + game.board.W * c.scale >= keep(game.board.W * c.scale) - 1, 'board still on screen after flinging left');
     }
   }
 });
 
-test('at the fitted size the board stays put', () => {
-  const { game, env } = boot();
-  const c = game.cam, x0 = c.ox, y0 = c.oy;
-  drag(env, game, { x: 195, y: 450 }, { x: 260, y: 600 });
+test('fully zoomed out, the picture can be pushed anywhere and stays there', () => {
+  const { game, env } = boot({ width: 390, height: 844 });
+  const c = game.cam;
+  const bw = () => game.board.W * c.scale, bh = () => game.board.H * c.scale;
+  for (const [dx, dy] of [[0, -300], [0, 300], [-200, 0], [200, 0]]) {
+    const fx = game.fit.ox, fy = game.fit.oy;
+    env.els['btn-fit'].click(); env.advance(game, 600);
+    drag(env, game, { x: 195, y: 450 }, { x: 195 + dx, y: 450 + dy }, 12, 400);
+    env.advance(game, 800);
+    assert.ok(Math.abs(c.scale - game.fit.scale) < 1e-6, 'still fully zoomed out');
+    const moved = dx ? c.ox - fx : c.oy - fy;
+    assert.ok(Math.sign(moved) === Math.sign(dx || dy) && Math.abs(moved) > 120, `drag ${dx},${dy} moved ${moved.toFixed(1)}`);
+    assert.ok(env.els['btn-fit'].classList.contains('show'), 'button to put it back shows');
+  }
+  // Push it up out of the way; the next level opens in the same spot.
+  env.els['btn-fit'].click(); env.advance(game, 600);
+  drag(env, game, { x: 195, y: 600 }, { x: 195, y: 300 }, 12, 400);
   env.advance(game, 800);
-  assert.ok(Math.abs(c.ox - x0) < 0.5 && Math.abs(c.oy - y0) < 0.5);
+  const shift = c.oy - game.fit.oy;
+  assert.ok(shift < -150);
+  game.goToLevel(2); env.advance(game, 50);
+  assert.ok(Math.abs(c.oy - game.fit.oy - shift) < 1.5 || c.oy - game.fit.oy < -150, 'next level keeps the spot');
+  // And after closing and reopening.
+  const again = boot({ store: env.store, width: 390, height: 844 });
+  assert.ok(again.game.cam.oy - again.game.fit.oy < -150, 'kept after reopening');
+  // The corner button centres it again.
+  env.els['btn-fit'].click(); env.advance(game, 600);
+  assert.ok(Math.abs(c.oy - game.fit.oy) < 0.5 && Math.abs(c.ox - game.fit.ox) < 0.5);
+  // Never lost: flinging far keeps some of it on screen.
+  for (let i = 0; i < 6; i++) { drag(env, game, { x: 195, y: 100 }, { x: 195, y: 840 }, 6, 60); env.advance(game, 1500); }
+  assert.ok(c.oy <= 844 - Math.min(bh(), 120) + 1);
+  for (let i = 0; i < 6; i++) { drag(env, game, { x: 380, y: 450 }, { x: 0, y: 450 }, 6, 60); env.advance(game, 1500); }
+  assert.ok(c.ox + bw() >= Math.min(bw(), 120) - 1);
 });
 
 test('pinch past the limits stretches, then springs back', () => {
@@ -364,7 +391,6 @@ test('pinch past the limits stretches, then springs back', () => {
   game.up({ pointerId: 2, clientX: 205, clientY: 420 });
   env.advance(game, 600);
   assert.ok(Math.abs(game.cam.scale - fit) < 0.01, 'back to fit');
-  assert.ok(Math.abs(game.cam.ox - game.fit.ox) < 0.5 && Math.abs(game.cam.oy - game.fit.oy) < 0.5);
 });
 
 test('zoom changes smoothly with the fingers (no jumps)', () => {
