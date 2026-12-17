@@ -486,4 +486,32 @@ test('resting a finger then dragging pans without leaving a guide line', () => {
   assert.ok(!a.gone);
 });
 
+
+test('every fifth level is a pattern: a fanned block wrapped by one key arrow that frees it', () => {
+  const { game, env } = boot();
+  game.goToLevel(10); env.advance(game, 50);
+  assert.equal(game.level.name, 'Pattern');
+  const key = game.board.arrows.find((a) => a.color === 2);
+  assert.ok(key && key.cells.length > 30, 'long key arrow');
+  const before = game.board.free();
+  assert.deepEqual(before.map((a) => a.id), [key.id], 'only the key arrow can move at first');
+  tap(env, game, headPoint(game, key));
+  env.advance(game, 50);
+  assert.ok(game.board.free().length >= 4, 'clearing it frees the block edges');
+  // Outward fan: most free arrows point away from the middle.
+  const W = game.level.W, H = game.level.H;
+  let out = 0;
+  for (const a of game.board.free()) {
+    const h = a.cells[a.cells.length - 1], x = h % W, y = Math.floor(h / W);
+    const want = [y < H / 2, x > W / 2, y > H / 2, x < W / 2][a.dir];
+    if (want) out++;
+  }
+  assert.ok(out >= game.board.free().length * 0.7, 'edges fan outward');
+});
+
+test('a saved half-cleared board from a different build is not applied', () => {
+  const old = JSON.stringify({ diff: 'easy', lv: { easy: 1, medium: 1, hard: 1 }, cur: { diff: 'easy', level: 1, gone: [0, 1, 2], lives: null } });
+  const { game } = boot({ store: [['2darrow:v1', old]] });
+  assert.equal(game.board.left, game.board.arrows.length);
+});
 console.log(n + ' game tests passed');

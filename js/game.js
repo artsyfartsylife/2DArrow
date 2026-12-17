@@ -56,6 +56,10 @@ function unrubber(y, lo, hi) {
 }
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
 
+function levelSig(L) {
+  return L.name + ':' + L.W + 'x' + L.H + ':' + L.arrows.length;
+}
+
 export class Game {
   constructor(canvas, opts = {}) {
     this.win = opts.window || window;
@@ -151,7 +155,7 @@ export class Game {
     try {
       const gone = this.board ? this.board.arrows.filter((a) => a.gone).map((a) => a.id) : [];
       const cur = this.level && this.board && this.board.left > 0
-        ? { diff: this.level.diff, level: this.level.level, gone, lives: this.lives }
+        ? { diff: this.level.diff, level: this.level.level, sig: levelSig(this.level), gone, lives: this.lives }
         : null;
       this.win.localStorage.setItem(
         SAVE,
@@ -209,6 +213,9 @@ export class Game {
     this.out = false;
     this.winAt = 0;
     this.lives = L.lives;
+    // A saved half-cleared board only counts if it is the same board (a new
+    // build can change what a level number holds).
+    if (restore && restore.sig !== levelSig(L)) restore = null;
     if (restore) {
       for (const id of restore.gone || []) if (this.board.arrows[id]) this.board.remove(this.board.arrows[id]);
       if (L.lives != null && restore.lives >= 0) this.lives = Math.min(L.lives, restore.lives);

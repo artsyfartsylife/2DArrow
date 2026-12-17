@@ -1,9 +1,9 @@
 // 2D Arrow service worker. Bump VERSION on every deploy.
-const VERSION = '2darrow-v8';
+const VERSION = '2darrow-v9';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/main.js', 'js/game.js', 'js/board.js', 'js/generator.js', 'js/pictures.js', 'js/render.js',
-  'js/rng.js', 'js/sound.js', 'js/quotes.js',
+  'js/rng.js', 'js/sound.js', 'js/quotes.js', 'js/patterns.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

@@ -22,7 +22,7 @@ function laneClear(W, H, occ, a) {
   }
 }
 
-let total = 0, arrows = 0, worstMs = 0, bends = 0, cols = 0, longest = 0, long = 0;
+let patterns = 0, total = 0, arrows = 0, worstMs = 0, bends = 0, cols = 0, longest = 0, long = 0;
 const pics = new Set();
 for (const diff of ['easy', 'medium', 'hard']) {
   for (let n = 1; n <= PER; n++) {
@@ -30,12 +30,18 @@ for (const diff of ['easy', 'medium', 'hard']) {
     const L = buildLevel(diff, n);
     worstMs = Math.max(worstMs, performance.now() - t0);
     total++;
-    pics.add(L.pic);
+    if (!L.pattern) pics.add(L.pic);
     cols += L.colors.length;
     for (const a of L.arrows) { longest = Math.max(longest, a.cells.length); if (a.cells.length >= 15) long++; }
     const { W, H } = L;
     // The picture is fully covered, each cell once, each arrow one colour.
-    const grid = rasterize(PICTURES[L.pic], W, H);
+    const grid = L.pattern ? L.grid : rasterize(PICTURES[L.pic], W, H);
+    if (L.pattern) {
+      patterns++;
+      const key = L.arrows.filter((a) => a.color === 2);
+      assert.equal(key.length, 1, `${diff} ${n}: one key arrow`);
+      assert.ok(key[0].cells.length > 2 * W + 6, `${diff} ${n}: key arrow wraps the block`);
+    }
     const seen = new Int32Array(W * H).fill(-1);
     for (const [i, a] of L.arrows.entries()) {
       assert.ok(a.cells.length >= 1);
@@ -44,7 +50,7 @@ for (const diff of ['easy', 'medium', 'hard']) {
         assert.equal(seen[c], -1, `${diff} ${n}: cell used twice`);
         seen[c] = i;
         assert.equal(L.grid[c], a.color, `${diff} ${n}: arrow colour matches its cells`);
-        assert.ok(grid[c] !== 0 && (L.grid[c] === grid[c] || L.grid[c] > PICTURES[L.pic].colors.length), `${diff} ${n}: colour is the picture's or its band colour`);
+        assert.ok(grid[c] !== 0 && (L.pattern || L.grid[c] === grid[c] || L.grid[c] > PICTURES[L.pic].colors.length), `${diff} ${n}: colour is the picture's or its band colour`);
         if (k) {
           const p = a.cells[k - 1];
           assert.equal(Math.abs((c % W) - (p % W)) + Math.abs(Math.floor(c / W) - Math.floor(p / W)), 1, 'cells join up');
@@ -89,4 +95,4 @@ for (const diff of ['easy', 'medium', 'hard']) {
   }
 }
 assert.equal(pics.size, PICTURES.length, 'every picture is used');
-console.log(`solvable: ${total} levels, ${arrows} arrows (avg ${(arrows / total).toFixed(0)}), ${bends} bends, slowest build ${worstMs.toFixed(0)} ms, ${pics.size} pictures, avg ${(cols / total).toFixed(1)} colours, ${long} arrows of 15+ cells, longest ${longest}`);
+console.log(`solvable: ${total} levels, ${arrows} arrows (avg ${(arrows / total).toFixed(0)}), ${bends} bends, slowest build ${worstMs.toFixed(0)} ms, ${pics.size} pictures, avg ${(cols / total).toFixed(1)} colours, ${patterns} pattern levels, ${long} arrows of 15+ cells, longest ${longest}`);

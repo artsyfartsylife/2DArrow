@@ -10,6 +10,7 @@
 
 import { PICTURES, rasterize, bounds, COLORS } from './pictures.js';
 import { mulberry32, hashSeed } from './rng.js';
+import { patternSize, buildPattern } from './patterns.js';
 
 export const DX = [0, 1, 0, -1];
 export const DY = [-1, 0, 1, 0];
@@ -18,9 +19,9 @@ export const DIFFS = ['easy', 'medium', 'hard'];
 // Waves: each difficulty swings between lighter and heavier levels.
 const WAVE = [0.1, 0.45, 0.9, 0.25, 0.65, 1, 0.35, 0.05, 0.75, 0.55];
 const TABLE = {
-  easy: { size: 14, amp: 4, ramp: 2, len: [2, 8], straight: 0.6, long: 0.1, lives: null },
-  medium: { size: 19, amp: 5, ramp: 3, len: [3, 12], straight: 0.5, long: 0.14, lives: 5 },
-  hard: { size: 23, amp: 6, ramp: 3, len: [3, 16], straight: 0.42, long: 0.18, lives: 3 },
+  easy: { size: 14, amp: 4, ramp: 2, len: [2, 8], straight: 0.6, long: 0.1, fan: 0.92, lives: null },
+  medium: { size: 19, amp: 5, ramp: 3, len: [3, 12], straight: 0.5, long: 0.14, fan: 0.8, lives: 5 },
+  hard: { size: 23, amp: 6, ramp: 3, len: [3, 16], straight: 0.42, long: 0.18, fan: 0.66, lives: 3 },
 };
 export const MAX_W = 30;
 
@@ -40,9 +41,21 @@ export function levelSpec(diff, level) {
   const n = Math.max(1, Math.floor(level));
   const wave = WAVE[(n - 1) % WAVE.length];
   const ramp = Math.min(1, (n - 1) / 30);
-  const pic = ORDERS[diff][(n - 1) % PICTURES.length];
-  const a = bounds(PICTURES[pic]).aspect;
+  // Every fifth level is a pattern level (a fanned block with a key arrow);
+  // the pictures fill the rest in order.
+  const pattern = n % 5 === 0;
+  const pic = ORDERS[diff][(n - 1 - Math.floor(n / 5)) % PICTURES.length];
   const S = t.size + t.amp * wave + t.ramp * ramp;
+  const seed = hashSeed(diff + ':' + n);
+  if (pattern) {
+    const P = patternSize(S, seed);
+    return {
+      diff, level: n, pic: -1, pattern: true, twin: P.twin, W: P.W, H: P.H, wave,
+      minLen: t.len[0], maxLen: t.len[1] + Math.round(wave * 2), straight: t.straight, long: t.long * 0.5, fan: t.fan,
+      lives: t.lives, seed,
+    };
+  }
+  const a = bounds(PICTURES[pic]).aspect;
   let W = Math.max(5, Math.round(S * Math.sqrt(a)));
   let H = Math.max(5, Math.round(S / Math.sqrt(a)));
   if (W > MAX_W) {
@@ -150,9 +163,10 @@ function neighbours(W, H, c) {
 }
 
 // Cover every coloured cell with snakes of one colour.
-function cover(W, H, col, rng, spec) {
+function cover(W, H, col, rng, spec, extra = {}) {
   const N = W * H;
   const taken = new Uint8Array(N);
+  const pref = extra.pref;
   const nb = [];
   for (let c = 0; c < N; c++) nb.push(col[c] ? neighbours(W, H, c).filter((n) => col[n] === col[c]) : []);
   const deg = (c) => {
@@ -161,8 +175,15 @@ function cover(W, H, col, rng, spec) {
     return k;
   };
   let open = [];
-  for (let c = 0; c < N; c++) if (col[c]) open.push(c);
   const paths = [];
+  // Fixed arrows (a pattern's key arrow) are laid first, exactly as drawn.
+  for (const f of extra.fixed || []) {
+    const cells = f.cells.slice();
+    cells.fixedDir = f.dir;
+    for (const c of cells) taken[c] = 1;
+    paths.push(cells);
+  }
+  for (let c = 0; c < N; c++) if (col[c] && !taken[c]) open.push(c);
   while (open.length) {
     open = open.filter((c) => !taken[c]);
     if (!open.length) break;
@@ -189,7 +210,12 @@ function cover(W, H, col, rng, spec) {
         const cand = nb[end].filter((n) => !taken[n]);
         if (!cand.length) return;
         let pick = -1;
-        if (prev >= 0) {
+        // In a pattern block, run along the direction out of the block.
+        if (pref && pref[end] >= 0 && rng() < 0.85) {
+          const along = cand.filter((n) => dirBetween(W, end, n) % 2 === pref[end] % 2);
+          if (along.length) pick = along[Math.floor(rng() * along.length)];
+        }
+        if (pick < 0 && prev >= 0) {
           const straight = end + (end - prev);
           if (cand.includes(straight) && rng() < spec.straight) pick = straight;
         }
@@ -223,7 +249,7 @@ function cover(W, H, col, rng, spec) {
     const c = p[0];
     for (const n of nb[c]) {
       const j = pathAt[n];
-      if (j < 0 || j === i || paths[j].length === 0 || paths[j].length > spec.maxLen + 2) continue;
+      if (j < 0 || j === i || paths[j].length === 0 || paths[j].length > spec.maxLen + 2 || paths[j].fixedDir != null) continue;
       const q = paths[j];
       if (q[q.length - 1] === n) q.push(c);
       else if (q[0] === n) q.unshift(c);
@@ -237,7 +263,8 @@ function cover(W, H, col, rng, spec) {
 }
 
 // Peel: orient each snake as it becomes free, in reverse play order.
-function peel(W, H, col, paths, rng, spec) {
+function peel(W, H, col, paths, rng, spec, extra = {}) {
+  const pref = extra.pref;
   const N = W * H;
   const occ = new Int32Array(N).fill(-1);
   const full = new Int32Array(N).fill(-1);
@@ -262,6 +289,7 @@ function peel(W, H, col, paths, rng, spec) {
   // Harder levels lean toward heads that are blocked on the full board.
   const lean = spec.diff === 'hard' ? 0.75 : spec.diff === 'medium' ? 0.55 : 0.3;
   const options = (cells) => {
+    if (cells.fixedDir != null) return [{ cells, dir: cells.fixedDir }];
     if (cells.length === 1) return [0, 1, 2, 3].map((d) => ({ cells, dir: d }));
     const fwd = { cells, dir: arrowDir(W, cells) };
     const rev = cells.slice().reverse();
@@ -283,7 +311,11 @@ function peel(W, H, col, paths, rng, spec) {
       const free = options(cells).filter(isFree);
       if (!free.length) continue;
       let o = free[Math.floor(rng() * free.length)];
-      if (free.length > 1) {
+      const out = pref && free.length > 1 && rng() < spec.fan
+        ? free.filter((f) => f.dir === pref[f.cells[f.cells.length - 1]])
+        : [];
+      if (out.length) o = out[Math.floor(rng() * out.length)];
+      else if (free.length > 1) {
         const blockedFull = free.filter((f) => laneBlock(full, W, H, f.cells[f.cells.length - 1], f.dir) >= 0);
         const clearFull = free.filter((f) => !blockedFull.includes(f));
         const want = rng() < lean ? blockedFull : clearFull;
@@ -435,18 +467,27 @@ function tidy(W, H, arrows, rng, spec) {
 }
 
 export function generate(spec) {
-  const pic = PICTURES[spec.pic];
-  const { col, colors } = addTones(rasterize(pic, spec.W, spec.H), spec.W, spec.H, pic.colors, spec);
+  let col, colors, name, extra = {};
+  if (spec.pattern) {
+    const P = buildPattern(spec.W, spec.H, spec.twin, spec.seed);
+    ({ col, colors } = P);
+    name = 'Pattern';
+    extra = { pref: P.pref, fixed: [P.key] };
+  } else {
+    const pic = PICTURES[spec.pic];
+    ({ col, colors } = addTones(rasterize(pic, spec.W, spec.H), spec.W, spec.H, pic.colors, spec));
+    name = pic.name;
+  }
   for (let attempt = 0; attempt < 6; attempt++) {
     const rng = mulberry32(spec.seed + attempt * 7919);
-    const paths = cover(spec.W, spec.H, col, rng, spec);
-    const peeled = peel(spec.W, spec.H, col, paths, rng, spec);
+    const paths = cover(spec.W, spec.H, col, rng, spec, extra);
+    const peeled = peel(spec.W, spec.H, col, paths, rng, spec, extra);
     const arrows = tidy(spec.W, spec.H, peeled, rng, spec);
     const res = solve(spec.W, spec.H, arrows);
     if (!res.ok) continue;
     return {
       ...spec,
-      name: pic.name,
+      name,
       colors,
       grid: col,
       arrows,
