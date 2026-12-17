@@ -900,7 +900,11 @@ export class Game {
       this.dirty = true;
     }
     if (this.winAt) {
-      if (!this.burst && (!this.flying.length || this.now() - this.winAt > 600)) this.burst = { t: 0, ...BURST };
+      if (!this.burst && (!this.flying.length || this.now() - this.winAt > 600)) {
+        this.burst = { t: 0, ...BURST };
+        // Trails give way to the lights.
+        for (const t of this.trails) t.age = Math.max(t.age, TRAIL_HOLD + TRAIL_FADE * 0.6);
+      }
       if (this.burst) {
         this.burst.t += dt;
         this.dirty = true;

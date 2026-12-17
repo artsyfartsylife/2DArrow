@@ -226,14 +226,14 @@ export class Painter {
     for (const t of scene.trails) {
       const color = scene.colors[t.color - 1] || '#fff';
       const pts = t.track.pts;
-      ctx.globalAlpha = 0.13 * t.a;
+      ctx.globalAlpha = 0.1 * t.a;
       ctx.strokeStyle = color;
       ctx.lineWidth = lw * 1.5;
       ctx.beginPath();
       ctx.moveTo(cam.ox + pts[0][0] * k, cam.oy + pts[0][1] * k);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(cam.ox + pts[i][0] * k, cam.oy + pts[i][1] * k);
       ctx.stroke();
-      ctx.globalAlpha = 0.6 * t.a;
+      ctx.globalAlpha = 0.45 * t.a;
       ctx.fillStyle = color;
       ctx.beginPath();
       for (const p of pts) {
@@ -277,7 +277,7 @@ export class Painter {
     const front = (B.far + 3) * easeOutQ(Math.min(1, t / B.run));
     const fade = t > B.run + B.hold ? Math.max(0, 1 - (t - B.run - B.hold) / B.fade) : 1;
     if (fade <= 0) return;
-    const R = k * 0.36;
+    const R = k * 0.34;
     const byCol = new Map();
     for (const c of B.cells) {
       const behind = front - c.d;
@@ -295,7 +295,7 @@ export class Painter {
       const color = scene.colors[col - 1] || '#fff';
       ctx.fillStyle = color;
       // Soft halo, then the bright dot.
-      for (const [mul, alpha] of [[2.1, 0.16], [1, 0.95]]) {
+      for (const [mul, alpha] of [[1.7, 0.13], [1, 0.95]]) {
         ctx.globalAlpha = alpha * fade;
         ctx.beginPath();
         for (let i = 0; i < list.length; i += 3) {
