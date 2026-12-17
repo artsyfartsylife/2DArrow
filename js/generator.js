@@ -36,21 +36,32 @@ function pictureOrder(diff) {
 }
 const ORDERS = Object.fromEntries(DIFFS.map((d) => [d, pictureOrder(d)]));
 
+// The one pattern level in each run of 25 levels (block b), somewhere from
+// its 10th to 22nd level.
+export function patternAt(diff, b) {
+  return b * 25 + 10 + (hashSeed('pat-' + diff + ':' + b) % 13);
+}
+function patternsUpTo(diff, n) {
+  const b = Math.floor((n - 1) / 25);
+  return b + (n >= patternAt(diff, b) ? 1 : 0);
+}
+
 export function levelSpec(diff, level) {
   const t = TABLE[diff] || TABLE.easy;
   const n = Math.max(1, Math.floor(level));
   const wave = WAVE[(n - 1) % WAVE.length];
   const ramp = Math.min(1, (n - 1) / 30);
-  // Every fifth level is a pattern level (a fanned block with a key arrow);
-  // the pictures fill the rest in order.
-  const pattern = n % 5 === 0;
-  const pic = ORDERS[diff][(n - 1 - Math.floor(n / 5)) % PICTURES.length];
+  // Now and then (about one level in 25, never on a fixed beat) a pattern
+  // level: a fanned block with a key arrow. The pictures fill the rest.
+  const done = patternsUpTo(diff, n);
+  const pattern = patternAt(diff, Math.floor((n - 1) / 25)) === n;
+  const pic = ORDERS[diff][(n - 1 - done) % PICTURES.length];
   const S = t.size + t.amp * wave + t.ramp * ramp;
   const seed = hashSeed(diff + ':' + n);
   if (pattern) {
-    const P = patternSize(S, seed);
+    const P = patternSize(S, done - 1 + DIFFS.indexOf(diff), seed);
     return {
-      diff, level: n, pic: -1, pattern: true, twin: P.twin, W: P.W, H: P.H, wave,
+      diff, level: n, pic: -1, pattern: true, shape: P, W: P.W, H: P.H, wave,
       minLen: t.len[0], maxLen: t.len[1] + Math.round(wave * 2), straight: t.straight, long: t.long * 0.5, fan: t.fan,
       lives: t.lives, seed,
     };
@@ -469,7 +480,7 @@ function tidy(W, H, arrows, rng, spec) {
 export function generate(spec) {
   let col, colors, name, extra = {};
   if (spec.pattern) {
-    const P = buildPattern(spec.W, spec.H, spec.twin, spec.seed);
+    const P = buildPattern(spec.shape, spec.seed, DIFFS.indexOf(spec.diff));
     ({ col, colors } = P);
     name = 'Pattern';
     extra = { pref: P.pref, fixed: [P.key] };

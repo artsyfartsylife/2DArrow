@@ -20,17 +20,70 @@ const SETS = [
   { main: C.teal, top: C.white, key: C.coral },
 ];
 
-export function patternSize(base, seed) {
+// The ways a pattern can be laid out. Consecutive pattern levels walk this
+// list, so the same layout never comes twice in a row.
+//   twin: two smaller blocks beside the key arrow's head
+//   turn: 0 as built (head up), 'flip' (head down), 'cw'/'ccw' (head right/left)
+export const VARIANTS = [
+  { twin: false, turn: 0 },
+  { twin: true, turn: 0 },
+  { twin: false, turn: 'cw' },
+  { twin: true, turn: 'flip' },
+  { twin: false, turn: 'ccw' },
+  { twin: false, turn: 'flip' },
+];
+
+// Sizes for pattern number k (0, 1, 2 ...): the frame it is built in and the
+// final board after turning. Boards stay taller than wide for a phone.
+export function patternSize(base, k, seed) {
+  const v = VARIANTS[k % VARIANTS.length];
   const rng = mulberry32((seed ^ 0x2545f491) >>> 0);
-  const W = Math.max(13, Math.min(26, Math.round(base * 0.9)));
-  const twin = W >= 16 && rng() < 0.6;
+  // Twin blocks need room, so a twin pattern is at least 16 wide.
+  const W = Math.max(v.twin ? 16 : 13, Math.min(26, Math.round(base * (0.84 + rng() * 0.12))));
+  const twin = v.twin;
   const H = Math.min(37, Math.round(W * (twin ? 1.42 : 1.2)));
-  return { W, H, twin };
+  const side = v.turn === 'cw' || v.turn === 'ccw';
+  // A sideways pattern is built wide and turned upright.
+  return { W, H, twin, turn: v.turn, fw: side ? H : W, fh: side ? W : H, set: k, mirror: rng() < 0.5 };
 }
 
-export function buildPattern(W, H, twin, seed) {
-  const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
-  const set = SETS[Math.floor(rng() * SETS.length)];
+export function buildPattern(P, seed, diffIdx = 0) {
+  const B = buildFrame(P.fw, P.fh, P.twin, SETS[(P.set * 3 + diffIdx * 2) % SETS.length]);
+  return turn(B, P.fw, P.fh, P.turn, P.mirror);
+}
+
+// Move every cell and direction of a built frame: mirror left-right, then
+// flip upside down or turn a quarter either way.
+function turn(B, fw, fh, how, mirror) {
+  const side = how === 'cw' || how === 'ccw';
+  const W = side ? fh : fw, H = side ? fw : fh;
+  const map = (c) => {
+    let x = c % fw, y = Math.floor(c / fw);
+    if (mirror) x = fw - 1 - x;
+    if (how === 'flip') y = fh - 1 - y;
+    else if (how === 'cw') [x, y] = [fh - 1 - y, x];
+    else if (how === 'ccw') [x, y] = [y, fw - 1 - x];
+    return y * W + x;
+  };
+  const md = (d) => {
+    if (d < 0) return d;
+    if (mirror && d % 2 === 1) d = 4 - d;
+    if (how === 'flip' && d % 2 === 0) d = 2 - d;
+    else if (how === 'cw') d = (d + 1) % 4;
+    else if (how === 'ccw') d = (d + 3) % 4;
+    return d;
+  };
+  const col = new Uint8Array(W * H);
+  const pref = new Int8Array(W * H).fill(-1);
+  for (let c = 0; c < fw * fh; c++) {
+    const m = map(c);
+    col[m] = B.col[c];
+    pref[m] = md(B.pref[c]);
+  }
+  return { W, H, col, colors: B.colors, pref, key: { cells: B.key.cells.map(map), dir: md(B.key.dir) } };
+}
+
+function buildFrame(W, H, twin, set) {
   const colors = [set.main, set.key, set.top];
   const col = new Uint8Array(W * H);
   const pref = new Int8Array(W * H).fill(-1);

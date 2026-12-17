@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
+import { levelSpec } from '../js/generator.js';
 import { makeEnv, FakeSound, headPoint, tap } from './harness.mjs';
 
 function boot(opts = {}) {
@@ -487,9 +488,11 @@ test('resting a finger then dragging pans without leaving a guide line', () => {
 });
 
 
-test('every fifth level is a pattern: a fanned block wrapped by one key arrow that frees it', () => {
+test('a pattern level now and then: a fanned block wrapped by one key arrow that frees it', () => {
   const { game, env } = boot();
-  game.goToLevel(10); env.advance(game, 50);
+  let pn = 1;
+  while (!levelSpec('easy', pn).pattern) pn++;
+  game.goToLevel(pn); env.advance(game, 50);
   assert.equal(game.level.name, 'Pattern');
   const key = game.board.arrows.find((a) => a.color === 2);
   assert.ok(key && key.cells.length > 30, 'long key arrow');
@@ -513,5 +516,20 @@ test('a saved half-cleared board from a different build is not applied', () => {
   const old = JSON.stringify({ diff: 'easy', lv: { easy: 1, medium: 1, hard: 1 }, cur: { diff: 'easy', level: 1, gone: [0, 1, 2], lives: null } });
   const { game } = boot({ store: [['2darrow:v1', old]] });
   assert.equal(game.board.left, game.board.arrows.length);
+});
+test('pattern levels are rare and never repeat a layout back to back', () => {
+  for (const d of ['easy', 'medium', 'hard']) {
+    let count = 0, last = null, prevN = 0;
+    for (let k = 1; k <= 500; k++) {
+      const s = levelSpec(d, k);
+      if (!s.pattern) continue;
+      count++;
+      const look = (s.shape.twin ? 'twin ' : 'one ') + s.shape.turn;
+      assert.notEqual(look, last, `${d} ${k}: same layout as the pattern before`);
+      assert.ok(k - prevN >= 10, `${d} ${k}: too soon after ${prevN}`);
+      last = look; prevN = k;
+    }
+    assert.ok(count >= 15 && count <= 25, `${d}: ${count} patterns in 500 levels`);
+  }
 });
 console.log(n + ' game tests passed');
