@@ -32,5 +32,14 @@ import('./game.js')
   .then(({ Game }) => {
     const game = new Game(document.getElementById('view'));
     game.start();
+    // Preview aid for checking the look on a screen without touch: #autoplay
+    // clears free arrows by itself, one at a time.
+    if (location.hash === '#autoplay') {
+      setInterval(() => {
+        if (game.winAt || !game.board) return;
+        const free = game.board.free();
+        if (free.length) game.tapArrow(free[0].id);
+      }, 420);
+    }
   })
   .catch(showError);

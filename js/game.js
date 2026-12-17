@@ -12,8 +12,16 @@ export const SAVE = '2darrow:v1';
 export const HOLD_MS = 380; // press this long without moving to show the guide line
 export const MOVE_TOL = 9; // px a finger may wander and still count as a tap
 export const FREE_NOTE_SECONDS = 12;
-const FLY_V0 = 1100; // px/s as an arrow leaves
-const FLY_ACC = 9000; // px/s^2
+// An arrow slides off along its own path, slow enough to watch it wind round
+// its bends, then speeds up. Speeds are in cells per second.
+export const FLY_V0 = 16;
+const FLY_ACC = 70;
+// A cleared arrow leaves a faint trail: full for a moment, then fading.
+const TRAIL_HOLD = 1.2, TRAIL_FADE = 4;
+// Grid tool: shows for this many clears, fainter after each.
+export const GRID_MOVES = 3;
+// Light burst on a cleared picture (seconds): ring runs out, holds, fades.
+export const BURST = { run: 0.95, hold: 0.75, fade: 0.55 };
 const MAX_ZOOM = 5;
 const QUOTE_MS = 6000;
 const DIFF_NAMES = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -81,6 +89,10 @@ export class Game {
     this.views = [];
     this.flying = [];
     this.bumping = [];
+    this.trails = [];
+    this.burst = null;
+    this.gridMoves = 0;
+    this.gridA = 0;
     this.guides = new Set();
     this.hintId = -1;
     this.hintT = 0;
@@ -155,7 +167,7 @@ export class Game {
     return {
       count: $('count'), level: $('level-label'), diff: $('diff-label'), hearts: $('hearts'),
       tray: $('tray'), settings: $('btn-settings'), pick: $('level-pick'), prev: $('btn-prev'), next: $('btn-next'),
-      music: $('btn-music'), swish: $('btn-swish'), restart: $('btn-restart'), hint: $('btn-hint'), fit: $('btn-fit'),
+      music: $('btn-music'), swish: $('btn-swish'), restart: $('btn-restart'), hint: $('btn-hint'), fit: $('btn-fit'), grid: $('btn-grid'),
       toast: $('toast'), free: $('free-note'), quote: $('quote'), quoteText: $('quote-text'), quoteBtn: $('btn-quote'),
       qPrev: $('q-prev'), qNext: $('q-next'), out: $('out'), cont: $('btn-continue'), outRestart: $('btn-out-restart'), segs: [...this.doc.querySelectorAll('.seg button')],
     };
@@ -185,6 +197,11 @@ export class Game {
     }));
     this.flying = [];
     this.bumping = [];
+    this.trails = [];
+    this.burst = null;
+    this.gridMoves = 0;
+    this.gridA = 0;
+    this.renderGrid();
     this.guides.clear();
     this.hintId = -1;
     this.idle = 0;
@@ -625,7 +642,11 @@ export class Game {
   }
 
   tapAt(px, py) {
-    if (this.winAt) return;
+    if (this.winAt) {
+      // A tap during the light burst moves straight on.
+      if (this.burst && this.burst.t > 0.35) this.nextLevel();
+      return;
+    }
     if (this.out) return;
     const a = this.arrowAt(px, py);
     if (a) this.tapArrow(a.id);
@@ -640,6 +661,11 @@ export class Game {
       v.bump = null;
       v.fly = { s: 0.12, v: FLY_V0 };
       this.flying.push(v);
+      this.trails.push({ track: v.track, color: v.color, age: 0, a: 1 });
+      if (this.gridMoves > 0) {
+        this.gridMoves--;
+        this.renderGrid();
+      }
       this.bumping = this.bumping.filter((b) => b !== v);
       this.guides.delete(id);
       if (this.hintId === id) this.hintId = -1;
@@ -686,6 +712,29 @@ export class Game {
     else this.guides.add(a.id);
     g.toggled = a.id;
     this.dirty = true;
+  }
+
+  nextLevel() {
+    if (!this.winAt) return;
+    const L = this.level;
+    this.winAt = 0;
+    this.burst = null;
+    this.loadLevel(L.diff, L.level + 1);
+  }
+
+  // Grid tool: tap to lay faint lines over the board; they fade over the next
+  // few clears. Tap again to put them away.
+  toggleGrid() {
+    this.gridMoves = this.gridMoves > 0 ? 0 : GRID_MOVES;
+    this.renderGrid();
+    this.dirty = true;
+  }
+
+  renderGrid() {
+    const b = this.hud && this.hud.grid;
+    if (!b) return;
+    b.classList.toggle('on', this.gridMoves > 0);
+    b.setAttribute('aria-pressed', this.gridMoves > 0 ? 'true' : 'false');
   }
 
   won() {
@@ -788,7 +837,7 @@ export class Game {
     if (this.flying.length) {
       this.flying = this.flying.filter((v) => {
         v.fly.v += FLY_ACC * dt;
-        v.fly.s += (v.fly.v / c.scale) * dt;
+        v.fly.s += v.fly.v * dt;
         const tail = snakePoints(v.track, v.fly.s)[0];
         const x = c.ox + tail[0] * c.scale, y = c.oy + tail[1] * c.scale;
         const m = 40;
@@ -836,11 +885,26 @@ export class Game {
         this.dirty = true;
       }
     }
+    if (this.trails.length) {
+      this.trails = this.trails.filter((t) => {
+        t.age += dt;
+        t.a = t.age < TRAIL_HOLD ? 1 : Math.max(0, 1 - (t.age - TRAIL_HOLD) / TRAIL_FADE);
+        return t.a > 0;
+      });
+      this.dirty = true;
+    }
+    const gridTo = this.gridMoves > 0 ? 0.3 + (0.7 * this.gridMoves) / GRID_MOVES : 0;
+    if (Math.abs(this.gridA - gridTo) > 0.004) {
+      this.gridA += (gridTo - this.gridA) * Math.min(1, dt * 5);
+      if (Math.abs(this.gridA - gridTo) <= 0.004) this.gridA = gridTo;
+      this.dirty = true;
+    }
     if (this.winAt) {
-      if (!this.flying.length || this.now() - this.winAt > 900) {
-        const L = this.level;
-        this.winAt = 0;
-        this.loadLevel(L.diff, L.level + 1);
+      if (!this.burst && (!this.flying.length || this.now() - this.winAt > 600)) this.burst = { t: 0, ...BURST };
+      if (this.burst) {
+        this.burst.t += dt;
+        this.dirty = true;
+        if (this.burst.t >= BURST.run + BURST.hold + BURST.fade) this.nextLevel();
       }
       return;
     }
@@ -865,7 +929,11 @@ export class Game {
       if (g.blocked) tint.add(g.blockerId);
     }
     for (const v of this.views) v.guideTint = tint.has(v.id);
-    this.painter.draw({ W: this.level.W, H: this.level.H, arrows: this.views, colors: this.level.colors, guides }, this.cam);
+    const L = this.level;
+    this.painter.draw({
+      W: L.W, H: L.H, arrows: this.views, colors: L.colors, guides, grid: L.grid,
+      trails: this.trails, burst: this.burst, gridA: this.gridA, gridPhase: Math.floor(L.W / 2),
+    }, this.cam);
   }
 
   // ---------------------------------------------------------------- HUD
@@ -1046,6 +1114,7 @@ export class Game {
       this.restart();
     });
     on(h.hint, () => this.hint());
+    on(h.grid, () => this.toggleGrid());
     on(h.cont, (e) => {
       e.stopPropagation();
       this.continueLevel();

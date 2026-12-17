@@ -79,7 +79,16 @@ export class Painter {
 
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'round';
-    const lw = Math.max(1.6, k * 0.19);
+    const lw = Math.max(1.8, k * 0.23);
+
+    // Grid tool: faint lines every few cells across the whole screen.
+    if (scene.gridA > 0.01) this.gridLines(scene, cam);
+
+    // Faint trails where cleared arrows used to sit.
+    if (scene.trails && scene.trails.length) this.trails(scene, cam, lw);
+
+    // Light burst when the picture is cleared.
+    if (scene.burst) this.burst(scene, cam);
 
     // Guide lines under the arrows.
     for (const g of scene.guides) this.guide(g, cam, lw);
@@ -104,7 +113,7 @@ export class Painter {
       if (!list) batches.set(a.color, (list = []));
       list.push(tr);
     }
-    const hw = Math.max(lw * 1.6, k * 0.3);
+    const hw = Math.max(lw * 1.5, k * 0.32);
     ctx.lineWidth = lw;
     for (const [col, list] of batches) {
       const color = scene.colors[col - 1] || '#fff';
@@ -161,7 +170,7 @@ export class Painter {
     const ctx = this.ctx;
     const k = cam.scale;
     const pts = snakePoints(tr, s);
-    const hw = Math.max(lw * 1.6, k * 0.3);
+    const hw = Math.max(lw * 1.5, k * 0.32);
     if (glow > 0) {
       ctx.shadowColor = 'rgba(255,255,255,' + (0.85 * glow).toFixed(3) + ')';
       ctx.shadowBlur = 12 * glow;
@@ -181,6 +190,126 @@ export class Painter {
     }
   }
 
+  // Lines through every few cells' centres (the lanes arrows travel along),
+  // running right across the screen so a head can be followed to the edge.
+  gridLines(scene, cam) {
+    const ctx = this.ctx;
+    const k = cam.scale;
+    const step = k * 3 >= 22 ? 3 : k * 6 >= 22 ? 6 : 12;
+    const a = scene.gridA;
+    ctx.save();
+    ctx.lineWidth = Math.max(1, Math.min(2, k * 0.06));
+    ctx.strokeStyle = 'rgba(150, 170, 230, ' + (0.42 * a).toFixed(3) + ')';
+    ctx.beginPath();
+    const ph = scene.gridPhase || 1;
+    for (let x = ph % step; x < scene.W; x += step) {
+      const sx = Math.round(cam.ox + (x + 0.5) * k) + 0.5;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, cam.h);
+    }
+    for (let y = ph % step; y < scene.H; y += step) {
+      const sy = Math.round(cam.oy + (y + 0.5) * k) + 0.5;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(cam.w, sy);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // A cleared arrow leaves its path behind as faint tinted dots and a soft
+  // line, fading out over a few seconds.
+  trails(scene, cam, lw) {
+    const ctx = this.ctx;
+    const k = cam.scale;
+    const r = Math.max(1.2, k * 0.085);
+    ctx.save();
+    for (const t of scene.trails) {
+      const color = scene.colors[t.color - 1] || '#fff';
+      const pts = t.track.pts;
+      ctx.globalAlpha = 0.13 * t.a;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cam.ox + pts[0][0] * k, cam.oy + pts[0][1] * k);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(cam.ox + pts[i][0] * k, cam.oy + pts[i][1] * k);
+      ctx.stroke();
+      ctx.globalAlpha = 0.6 * t.a;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (const p of pts) {
+        const x = cam.ox + p[0] * k, y = cam.oy + p[1] * k;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Cleared picture: a ring of coloured lights runs out from the middle over
+  // every cell of the picture, leaving the picture lit up as dots, then fades.
+  burst(scene, cam) {
+    const ctx = this.ctx;
+    const k = cam.scale;
+    const B = scene.burst;
+    const { W, H, grid } = scene;
+    if (!grid) return;
+    if (!B.cells) {
+      let sx = 0, sy = 0, n = 0;
+      for (let c = 0; c < grid.length; c++) if (grid[c]) {
+        sx += c % W;
+        sy += Math.floor(c / W);
+        n++;
+      }
+      const cx = n ? sx / n : W / 2, cy = n ? sy / n : H / 2;
+      const cells = [];
+      let far = 1;
+      for (let c = 0; c < grid.length; c++) if (grid[c]) {
+        const x = c % W, y = (c - x) / W;
+        const d = Math.hypot(x - cx, y - cy);
+        far = Math.max(far, d);
+        cells.push({ x: x + 0.5, y: y + 0.5, d, col: grid[c], tw: (x * 7 + y * 13) % 10 / 10 });
+      }
+      B.cells = cells;
+      B.far = far;
+    }
+    const t = B.t;
+    const front = (B.far + 3) * easeOutQ(Math.min(1, t / B.run));
+    const fade = t > B.run + B.hold ? Math.max(0, 1 - (t - B.run - B.hold) / B.fade) : 1;
+    if (fade <= 0) return;
+    const R = k * 0.36;
+    const byCol = new Map();
+    for (const c of B.cells) {
+      const behind = front - c.d;
+      if (behind < 0) continue;
+      // Biggest right at the ring, settling to a steady glow behind it.
+      const ring = Math.exp(-((behind - 0.8) ** 2) / 1.6);
+      const settle = 0.42 + 0.08 * Math.sin((t * 6 + c.tw * 6.28));
+      const r = R * Math.max(settle, ring) * Math.min(1, behind / 0.6 + 0.2);
+      let list = byCol.get(c.col);
+      if (!list) byCol.set(c.col, (list = []));
+      list.push(c.x, c.y, r);
+    }
+    ctx.save();
+    for (const [col, list] of byCol) {
+      const color = scene.colors[col - 1] || '#fff';
+      ctx.fillStyle = color;
+      // Soft halo, then the bright dot.
+      for (const [mul, alpha] of [[2.1, 0.16], [1, 0.95]]) {
+        ctx.globalAlpha = alpha * fade;
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i += 3) {
+          const x = cam.ox + list[i] * k, y = cam.oy + list[i + 1] * k, r = list[i + 2] * mul;
+          if (r < 0.3) continue;
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   guide(g, cam, lw) {
     const ctx = this.ctx;
     const k = cam.scale;
@@ -198,6 +327,8 @@ export class Painter {
     ctx.restore();
   }
 }
+
+const easeOutQ = (t) => 1 - (1 - t) ** 2;
 
 function box(pts) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

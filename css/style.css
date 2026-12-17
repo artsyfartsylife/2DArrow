@@ -188,13 +188,16 @@ html, body {
   z-index: 2;
   left: 50%;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-  transform: translateX(-50%);
+  transform: translateX(calc(-50% - 36px));
   width: 56px;
   height: 56px;
   border-radius: 18px;
   color: #ffd166;
 }
-.hint:active { transform: translateX(-50%) scale(0.95); }
+.hint:active { transform: translateX(calc(-50% - 36px)) scale(0.95); }
+.hint.grid { transform: translateX(calc(-50% + 36px)); color: #8fb4ff; transition: background 0.2s ease, color 0.2s ease; }
+.hint.grid:active { transform: translateX(calc(-50% + 36px)) scale(0.95); }
+.hint.grid.on { background: rgba(90, 140, 255, 0.32); color: #cfe0ff; }
 
 .fit {
   position: fixed;

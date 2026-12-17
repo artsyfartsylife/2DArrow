@@ -187,9 +187,71 @@ test('clearing every arrow goes straight to the next level', () => {
     env.advance(game, 20);
   }
   assert.equal(game.board.left, 0);
-  env.advance(game, 1000);
+  env.advance(game, 700);
+  assert.ok(game.burst, 'light burst plays');
+  assert.equal(game.level.level, 1);
+  env.advance(game, 2600);
   assert.equal(game.level.level, 2);
   assert.equal(game.levels.easy, 2);
+  assert.equal(game.burst, null);
+});
+
+test('the light burst lights the picture from the middle out, and a tap skips it', () => {
+  const { game, env } = boot();
+  let guard = 500;
+  while (game.board.left && guard--) {
+    tap(env, game, headPoint(game, freeArrow(game)));
+    env.advance(game, 20);
+  }
+  env.advance(game, 650);
+  const B = game.burst;
+  assert.ok(B && B.cells && B.cells.length > 20, 'burst covers the picture cells');
+  // Early on only cells near the middle are lit; by the end of the run, all.
+  const L = game.level;
+  const ctx = env.canvas.ctx;
+  const arcsAt = (ms) => { env.advance(game, ms); ctx.arcs = 0; game.dirty = true; env.advance(game, 17); return ctx.arcs; };
+  const early = arcsAt(100);
+  const late = arcsAt(800);
+  assert.ok(early < late, `ring grows outward (${early} then ${late})`);
+  assert.ok(late >= B.cells.length, 'every picture cell lights up');
+  assert.equal(L.level, game.level.level);
+  tap(env, game, { x: 195, y: 400 });
+  assert.equal(game.level.level, 2, 'tap during the burst moves on');
+});
+
+test('a cleared arrow winds off along its path and leaves a fading trail', () => {
+  const { game, env } = boot();
+  const a = game.board.free().sort((p, q) => q.cells.length - p.cells.length)[0];
+  tap(env, game, headPoint(game, a));
+  assert.equal(game.trails.length, 1);
+  env.advance(game, 250);
+  assert.ok(game.flying.includes(game.views[a.id]), 'still on its way after a quarter second');
+  env.advance(game, 1000);
+  assert.ok(game.trails.length === 1 && game.trails[0].a > 0.5, 'trail still showing');
+  env.advance(game, 5000);
+  assert.equal(game.trails.length, 0, 'trail fades away');
+});
+
+test('grid tool lays lines and fades them over the next clears', () => {
+  const { game, env } = boot();
+  const btn = env.els['btn-grid'];
+  btn.click();
+  env.advance(game, 600);
+  assert.ok(game.gridA > 0.95, 'lines show');
+  assert.ok(btn.classList.contains('on'));
+  const a1 = game.gridA;
+  tap(env, game, headPoint(game, freeArrow(game)));
+  env.advance(game, 800);
+  assert.ok(game.gridA < a1 && game.gridA > 0.3, 'fainter after a clear');
+  tap(env, game, headPoint(game, freeArrow(game)));
+  env.advance(game, 400);
+  tap(env, game, headPoint(game, freeArrow(game)));
+  env.advance(game, 1200);
+  assert.equal(game.gridA, 0, 'gone after three clears');
+  assert.ok(!btn.classList.contains('on'));
+  btn.click(); env.advance(game, 600);
+  btn.click(); env.advance(game, 1200);
+  assert.equal(game.gridA, 0, 'second tap puts it away');
 });
 
 test('progress and settings are saved and restored', () => {
@@ -293,7 +355,7 @@ test('every difficulty plays its first 15 levels through the real game', () => {
         tap(env, game, headPoint(game, freeArrow(game)));
       }
       assert.equal(game.board.left, 0, d + ' ' + lv);
-      env.advance(game, 1000);
+      env.advance(game, 3300);
     }
   }
 });

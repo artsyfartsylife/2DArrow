@@ -8,7 +8,7 @@
 // head straight to the edge of the grid, in the head's direction, is empty.
 // Its own cells count, so an arrow can never point back across itself.
 
-import { PICTURES, rasterize, bounds } from './pictures.js';
+import { PICTURES, rasterize, bounds, COLORS } from './pictures.js';
 import { mulberry32, hashSeed } from './rng.js';
 
 export const DX = [0, 1, 0, -1];
@@ -18,11 +18,11 @@ export const DIFFS = ['easy', 'medium', 'hard'];
 // Waves: each difficulty swings between lighter and heavier levels.
 const WAVE = [0.1, 0.45, 0.9, 0.25, 0.65, 1, 0.35, 0.05, 0.75, 0.55];
 const TABLE = {
-  easy: { size: 15, amp: 5, ramp: 2, len: [2, 6], straight: 0.6, lives: null },
-  medium: { size: 20, amp: 6, ramp: 3, len: [3, 9], straight: 0.5, lives: 5 },
-  hard: { size: 25, amp: 6, ramp: 3, len: [3, 13], straight: 0.42, lives: 3 },
+  easy: { size: 14, amp: 4, ramp: 2, len: [2, 8], straight: 0.6, long: 0.1, lives: null },
+  medium: { size: 19, amp: 5, ramp: 3, len: [3, 12], straight: 0.5, long: 0.14, lives: 5 },
+  hard: { size: 23, amp: 6, ramp: 3, len: [3, 16], straight: 0.42, long: 0.18, lives: 3 },
 };
-export const MAX_W = 32;
+export const MAX_W = 30;
 
 function pictureOrder(diff) {
   const rng = mulberry32(hashSeed('pics-' + diff));
@@ -54,7 +54,7 @@ export function levelSpec(diff, level) {
   const lenHi = t.len[1] + Math.round(wave * 2);
   return {
     diff, level: n, pic, W, H, wave,
-    minLen: t.len[0], maxLen: lenHi, straight: t.straight,
+    minLen: t.len[0], maxLen: lenHi, straight: t.straight, long: t.long,
     lives: t.lives, seed: hashSeed(diff + ':' + n),
   };
 }
@@ -176,7 +176,10 @@ function cover(W, H, col, rng, spec) {
     }
     const start = picks[Math.floor(rng() * picks.length)];
     const span = spec.maxLen - spec.minLen;
-    const target = spec.minLen + Math.floor(Math.pow(rng(), 0.8) * (span + 1));
+    // Now and then a long one that winds through its colour.
+    const target = spec.long && rng() < spec.long
+      ? Math.round(spec.maxLen * (1.6 + rng() * 0.9))
+      : spec.minLen + Math.floor(Math.pow(rng(), 0.8) * (span + 1));
     const path = [start];
     taken[start] = 1;
     const grow = (atEnd) => {
@@ -433,7 +436,7 @@ function tidy(W, H, arrows, rng, spec) {
 
 export function generate(spec) {
   const pic = PICTURES[spec.pic];
-  const col = rasterize(pic, spec.W, spec.H);
+  const { col, colors } = addTones(rasterize(pic, spec.W, spec.H), spec.W, spec.H, pic.colors, spec);
   for (let attempt = 0; attempt < 6; attempt++) {
     const rng = mulberry32(spec.seed + attempt * 7919);
     const paths = cover(spec.W, spec.H, col, rng, spec);
@@ -444,7 +447,7 @@ export function generate(spec) {
     return {
       ...spec,
       name: pic.name,
-      colors: pic.colors,
+      colors,
       grid: col,
       arrows,
       rounds: res.rounds,
@@ -456,4 +459,70 @@ export function generate(spec) {
 
 export function buildLevel(diff, level) {
   return generate(levelSpec(diff, level));
+}
+
+// ---------------------------------------------------------------------------
+// More colour: each big colour area is split into wide bands of its own colour
+// and a companion colour, so a picture shows four to six colours, not two or
+// three. The bands run one of four ways, chosen by the level's seed.
+
+const PARTNER = {
+  red: ['orange', 'pink'], pink: ['lilac', 'red'], orange: ['red', 'gold'], gold: ['orange', 'lime'],
+  yellow: ['lime', 'orange'], green: ['teal', 'lime'], lime: ['green', 'yellow'], teal: ['sky', 'green'],
+  sky: ['blue', 'teal'], blue: ['purple', 'sky'], purple: ['pink', 'blue'], white: ['sky', 'lilac'],
+  brown: ['orange', 'tan'], tan: ['gold', 'coral'], grey: ['blue', 'lilac'], coral: ['gold', 'pink'],
+  mint: ['teal', 'lime'], lilac: ['pink', 'purple'],
+};
+const NAME_OF = Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [v, k]));
+
+function partner(hex, used) {
+  const list = PARTNER[NAME_OF[hex]] || [];
+  for (const n of list) if (!used.includes(COLORS[n])) return COLORS[n];
+  return shiftHue(hex, 40);
+}
+
+function shiftHue(hex, deg) {
+  const v = parseInt(hex.slice(1), 16);
+  let r = ((v >> 16) & 255) / 255, g = ((v >> 8) & 255) / 255, b = (v & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  let h = 0, s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h *= 60;
+  }
+  h = (h + deg) % 360;
+  s = Math.max(s, 0.55);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return '#' + ((1 << 24) | (f(0) << 16) | (f(8) << 8) | f(4)).toString(16).slice(1);
+}
+
+export function addTones(base, W, H, baseColors, spec) {
+  const rng = mulberry32((spec.seed ^ 0x5bd1e995) >>> 0);
+  const ways = [[0, 1], [1, 0], [0.7, 0.7], [-0.7, 0.7]];
+  const [ax, ay] = ways[Math.floor(rng() * ways.length)];
+  const bw = Math.max(3, Math.round(Math.max(W, H) / 4.2));
+  const phase = rng();
+  const colors = baseColors.slice();
+  const col = new Uint8Array(base);
+  const n = baseColors.length;
+  for (let k = 1; k <= n; k++) {
+    const cells = [];
+    for (let c = 0; c < base.length; c++) if (base[c] === k) cells.push(c);
+    if (cells.length < 14) continue;
+    const odd = cells.filter((c) => {
+      const x = c % W, y = (c - x) / W;
+      return Math.floor((x * ax + y * ay) / bw + phase) % 2 !== 0;
+    });
+    if (odd.length < 5 || cells.length - odd.length < 5) continue;
+    colors.push(partner(baseColors[k - 1], colors));
+    const idx = colors.length;
+    for (const c of odd) col[c] = idx;
+  }
+  return { col, colors };
 }

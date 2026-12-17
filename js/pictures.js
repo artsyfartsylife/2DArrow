@@ -4,10 +4,10 @@
 // Rasterized at any grid size by rasterize().
 
 const C = {
-  red: '#ff5c6c', pink: '#ff8fb3', orange: '#ff9f43', gold: '#ffd166', yellow: '#ffe66d',
-  green: '#5fd38d', lime: '#b8e986', teal: '#4fd1c5', sky: '#63b3ff', blue: '#5b8cff',
-  purple: '#b388ff', white: '#e8eef7', brown: '#c08457', tan: '#e0b07a', grey: '#9aa8bd',
-  coral: '#ff7f6b', mint: '#8ff0c8', lilac: '#d5b8ff',
+  red: '#ff4d5e', pink: '#ff7aaa', orange: '#ff9a2e', gold: '#ffc83d', yellow: '#ffe14d',
+  green: '#3fcf78', lime: '#a8e45f', teal: '#22c7c0', sky: '#45afff', blue: '#4a7dff',
+  purple: '#a274ff', white: '#eef3fb', brown: '#c8783f', tan: '#e6a85e', grey: '#93a3bd',
+  coral: '#ff6f55', mint: '#6fe8b8', lilac: '#cfa6ff',
 };
 export const COLORS = C;
 

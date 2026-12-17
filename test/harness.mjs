@@ -26,18 +26,19 @@ Object.defineProperty(El.prototype, 'innerHTML', {
 });
 
 export class FakeCtx {
-  constructor() { this.calls = 0; this.strokes = 0; }
+  constructor() { this.calls = 0; this.strokes = 0; this.arcs = 0; }
 }
-for (const m of ['setTransform', 'clearRect', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'save', 'restore', 'setLineDash', 'rect']) {
+for (const m of ['setTransform', 'clearRect', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'fill', 'save', 'restore', 'setLineDash', 'rect', 'arc']) {
   FakeCtx.prototype[m] = function () { this.calls++; };
 }
 FakeCtx.prototype.stroke = function () { this.calls++; this.strokes++; };
+FakeCtx.prototype.arc = function () { this.calls++; this.arcs++; };
 
 export function makeEnv(opts = {}) {
   const W = opts.width || 390, H = opts.height || 780;
   const els = {};
   const ids = ['count', 'level-label', 'diff-label', 'hearts', 'tray', 'btn-settings', 'level-pick', 'btn-prev', 'btn-next',
-    'btn-music', 'btn-swish', 'btn-restart', 'btn-hint', 'btn-fit', 'toast', 'free-note', 'quote', 'quote-text', 'btn-quote', 'q-prev', 'q-next', 'hud', 'out', 'btn-continue', 'btn-out-restart'];
+    'btn-music', 'btn-swish', 'btn-restart', 'btn-hint', 'btn-fit', 'toast', 'free-note', 'quote', 'quote-text', 'btn-quote', 'q-prev', 'q-next', 'hud', 'out', 'btn-continue', 'btn-out-restart', 'btn-grid'];
   for (const id of ids) els[id] = new El(id);
   els.hud.rect = { left: 0, top: 0, right: W, bottom: 70, width: W, height: 70 };
   els['btn-hint'].rect = { left: W / 2 - 28, top: H - 74, right: W / 2 + 28, bottom: H - 18, width: 56, height: 56 };
